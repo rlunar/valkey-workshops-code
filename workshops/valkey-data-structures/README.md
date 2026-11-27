@@ -1,7 +1,7 @@
 # Building High-Performance Architectures with Valkey Data Structures
 
 Runnable references for the CLI follow-along guide in
-`content/07-high-performance-data-structures`. The guide explains each command
+`content/01-data-structures`. The guide explains each command
 before Python, provides complete files in collapsed sections, and includes
 collapsed checkpoint responses.
 

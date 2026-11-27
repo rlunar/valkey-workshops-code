@@ -1,6 +1,6 @@
 # Redis OSS 7.2 to Valkey migration lab
 
-Runnable lab for `content/08-migrate-redis-oss-to-valkey` in the workshop guide.
+Runnable lab for `content/16-migrate-redis-oss-to-valkey` in the workshop guide.
 It migrates a Redis OSS 7.2 deployment to Valkey 7.2, 8.0, 8.1, 9.0, 9.1 or 9.2
 with five methods, and verifies every key afterwards: type, TTL, the full value,
 and stream consumer groups.
