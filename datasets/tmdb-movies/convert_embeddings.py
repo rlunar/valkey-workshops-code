@@ -10,7 +10,11 @@ model, revision and conversion for manifest.py and the loaders.
 float16 keeps about three significant digits; on these L2-normalized vectors
 the cosine to the float32 original is at least 0.9997 (manifest: min_cosine_to_float32).
 
-Usage: uv run --locked python convert_embeddings.py [--dims N]
+--top N keeps only the embeddings of the N most-voted movies (vote_count
+descending, then id ascending: the same rule as the workshop loader's --limit).
+The published Workshop Studio dataset uses --top 250000 to fit the asset quota.
+
+Usage: uv run --locked python convert_embeddings.py [--top N] [--dims N]
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import json
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from embed import BUILD
@@ -33,7 +38,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dims", type=int, help="keep the first N dimensions and re-normalize (Matryoshka)")
     parser.add_argument("--shard-max-bytes", type=int, default=900 * 1024 * 1024)
+    parser.add_argument("--top", type=int, help="keep only the embeddings of the N most-voted movies")
     args = parser.parse_args()
+
+    keep = None
+    if args.top:
+        movies = pq.read_table(DATASET / "movies.parquet", columns=["id", "vote_count"])
+        order = pc.sort_indices(movies, sort_keys=[("vote_count", "descending"), ("id", "ascending")])
+        keep = pc.take(movies["id"], order[: args.top])
 
     job = json.loads((SOURCE / "manifest.json").read_text())
     for shard in job["shards"]:
@@ -59,6 +71,8 @@ def main() -> None:
 
     for shard in job["shards"]:
         table = pq.read_table(SOURCE / shard["file"])
+        if keep is not None:
+            table = table.filter(pc.is_in(table["id"], value_set=keep))
         full = table["embedding"].combine_chunks().flatten().to_numpy(zero_copy_only=False).reshape(-1, job["dims"])
         vectors = full[:, :dims].astype(np.float32)
         vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
@@ -81,11 +95,14 @@ def main() -> None:
         "dtype": "float16",
         "normalized": True,
         "text": "<title>. <tagline>. <overview>",
-        "rows": job["rows"],
+        "rows": sum(pq.read_metadata(p).num_rows for p in DATASET.glob("embeddings-*.parquet")),
+        "subset": ({"rule": "the N most-voted movies (vote_count descending, id ascending) that have an embedding",
+                    "top_movies": args.top} if args.top else None),
         "source": {
             "dtype": job["dtype"], "dimensions": job["dims"], "torch_dtype": job["torch_dtype"],
             "max_seq_length": job["max_seq_length"], "training_job": job["training_job"],
             "instance_type": job["instance_type"], "versions": job["versions"],
+            "rows": job["rows"],
             "shards": job["shards"],
         },
         "min_cosine_to_float32": round(cosine_min, 6),

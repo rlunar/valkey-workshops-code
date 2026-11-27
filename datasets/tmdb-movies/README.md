@@ -12,18 +12,20 @@ per movie, and adds a synthetic streaming-service watch history.
 | File | Rows | Contents |
 |---|---|---|
 | `movies.parquet` | 1,279,278 | every source row and all 30 columns, typed (ids, counts and money as integers, scores as floats, `release_date` as a date); text unchanged |
-| `embeddings-NN.parquet` | 1,082,126 in total | `id` (TMDB id) and `embedding` (1024 × float16, L2-normalized, Qwen3-Embedding-0.6B) for every movie with an overview; at most 459,007 rows (900 MiB) per file so each stays under 1 GB |
+| `embeddings-NN.parquet` | 242,142 | `id` (TMDB id) and `embedding` (1024 × float16, L2-normalized, Qwen3-Embedding-0.6B) for the 250,000 most-voted movies that have an overview (`convert_embeddings.py --top 250000`, the same rule as the workshop loader); at most 459,007 rows (900 MiB) per file so each stays under 1 GB |
 | `embedding.json` | — | model, revision, dimensions and dtype, the GPU job that made the vectors, and the float32 source files' hashes |
 | `users.parquet` | 100,000 | synthetic users: `user_id`, `favorite_genres`, `watch_count` |
 | `watch_history.parquet` | about 4.48 million | synthetic watches: `user_id`, `watch_seq`, `tmdb_id`, `imdb_id`, `rating` (0.5–5.0), `watched_at` |
 | `source.json` | — | Kaggle dataset, version and SHA-256 of the source archive |
 | `manifest.json` | — | file sizes, SHA-256, row counts and generation parameters |
 
-Total: 2,485 MB, under Workshop Studio's 3 GB asset quota.
+Total: 867 MB of Workshop Studio's 3 GB asset quota, which the other modules' assets share.
 
-A full-precision copy (1024 × float32, 4.0 GB in 5 files) stays in
-`build/embeddings-float32/` with the job's own `manifest.json`. It is the source
-of the float16 files and is not published until the asset quota is raised.
+A full-precision copy of all 1,082,126 embeddings (1024 × float32, 4.0 GB in 5
+files) stays in `build/embeddings-float32/` with the job's own `manifest.json`.
+It is the source of the float16 files and is not published.
+`convert_embeddings.py` without `--top` writes float16 files for the whole
+catalog (2.1 GB) when a larger quota allows it.
 
 Join keys: `movies.id` is the TMDB id (`https://www.themoviedb.org/movie/<id>`);
 `movies.imdb_id` is the IMDb title id (`https://www.imdb.com/title/<imdb_id>/`),
@@ -43,7 +45,7 @@ uv run --locked python export_texts.py        # build/embed-input/texts.parquet:
 # GPU embedding with infra/embedding-jobs (1 h 48 min on one ml.g6.xlarge, on-demand):
 ../../infra/embedding-jobs/run.sh --input build/embed-input/texts.parquet \
   --run tmdb-v1074-qwen3-1024 --set useSpot=false --wait --download build/embeddings-float32
-uv run --locked python convert_embeddings.py  # float32 -> float16 shards in build/dataset (~1 min)
+uv run --locked python convert_embeddings.py --top 250000  # float16, published subset (~30 s)
 uv run --locked python synth_watch.py         # users and watch history (~25 s)
 uv run --locked python manifest.py            # sizes, hashes and counts
 ```
