@@ -1,6 +1,10 @@
 services:
+  # On the workshop instance, the bootstrap already runs Valkey Admin on
+  # 127.0.0.1:8082 for every module. Start this one on your own machine with
+  # `docker compose --profile admin up -d --wait`.
   valkey-admin:
     image: valkey/valkey-admin:1.2.0
+    profiles: ["admin"]
     ports:
       - "127.0.0.1:${VALKEY_ADMIN_PORT:-8082}:8080"
     environment:

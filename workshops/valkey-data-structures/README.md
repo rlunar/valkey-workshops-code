@@ -34,16 +34,21 @@ handles decoding at the application boundary. Rich formats the CLI output, and
 Textual powers the live terminal dashboard.
 
 The server uses `valkey/valkey:9.2-alpine`, password authentication, AOF, and
-`noeviction`. Its host port is `127.0.0.1:6381`. Valkey Admin uses the pinned
-`valkey/valkey-admin:1.2.0` image in Web mode, on `127.0.0.1:8082`.
+`noeviction`. Its host port is `127.0.0.1:6381`. On the workshop instance, use
+the Valkey Admin that the bootstrap runs for every module (`/proxy/8082/`). On
+your own machine, `docker compose --profile admin up -d --wait` also starts the
+pinned `valkey/valkey-admin:1.2.0` image in Web mode on `127.0.0.1:8082`.
 Change `VALKEY_PORT` / `VALKEY_ADMIN_PORT` in `.env` if those ports are occupied.
 
 ## Inspect commands in Valkey Admin
 
-Open `http://localhost:8082`. Add a connection with host **valkey**, port
-**6379**, password authentication, user **default**, and the password from your
-private `.env`. Explicitly clear **Use TLS** in the connection form. The host is the Compose service name because Admin runs inside
-the container network. In **Send Command**, verify `PING` and `INFO server`.
+On the workshop instance, open Valkey Admin at `/proxy/8082/` and add a
+connection with host **127.0.0.1**, port **6381** (the lab server's loopback
+port; the shared Admin uses host networking). On your own machine with the
+`admin` profile, open `http://localhost:8082` and use host **valkey**, port
+**6379**. Either way: password authentication, user **default**, and the
+password from your private `.env`. Explicitly clear **Use TLS** in the
+connection form. In **Send Command**, verify `PING` and `INFO server`.
 
 Start with Key/Value foundations: `SET`, `GET`, `TYPE`, key names, lifetimes,
 expiration, and removal. Then follow the String, Hash, Sorted Set, Pub/Sub, and
