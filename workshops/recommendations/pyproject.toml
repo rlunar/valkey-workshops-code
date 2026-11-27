@@ -1,12 +1,11 @@
 [project]
 name = "valkey-search-recommendations-workshop"
-version = "0.1.0"
+version = "0.2.0"
+description = "Movie search and recommendations with Valkey Search, native GLIDE and the TMDB movies dataset"
 requires-python = ">=3.13"
 dependencies = [
-    "ipykernel>=6.29",
-    "jupyterlab>=4.4",
     "numpy>=2.2.5",
-    "pandas>=2.2",
+    "pyarrow>=21",
     "python-dotenv==1.2.4",
     "rich==15.0.0",
     "valkey-glide-sync==2.6.0",

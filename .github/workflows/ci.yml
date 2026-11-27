@@ -237,3 +237,17 @@ jobs:
         run: npm test
       - run: python3 -m py_compile job/embed_job.py
       - run: shellcheck run.sh
+
+  recommendations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: workshops/recommendations/uv.lock
+      - run: uv sync --locked --project workshops/recommendations --group test
+      - name: Reply parsing and query building
+        run: uv run --locked --project workshops/recommendations --group test python -m pytest -q workshops/recommendations/tests
