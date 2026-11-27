@@ -1,16 +1,24 @@
 # Building High-Performance Architectures with Valkey Data Structures
 
-Runnable references for the CLI follow-along guide in
-`content/01-data-structures`. The guide explains each command
-before Python, provides complete files in collapsed sections, and includes
-collapsed checkpoint responses.
+Runnable programs for the guide's Core data structures module
+(`content/01-data-structures`) and for the modules that apply its structures.
 
 Requirements: `uv`, Docker, and Docker Compose with `up --wait` support.
 Python 3.13 is selected by `.python-version`.
 
 ## Start the environment
 
-From this directory:
+On the workshop instance, the module runs on the shared Valkey Bundle
+(`127.0.0.1:16379`, the **Workshop** connection in Valkey Admin), so there is no
+server to start:
+
+```bash
+uv sync --locked
+uv run --locked python setup_env.py
+uv run --locked python common.py
+```
+
+On your own machine, start the lab's own server too:
 
 ```bash
 uv sync --locked
@@ -19,8 +27,11 @@ docker compose up -d --wait
 uv run --locked python common.py
 ```
 
-`setup_env.py` generates a random password in a private `.env`; it does not print
-or replace credentials. New files select `VALKEY_MODE=standalone`,
+`setup_env.py` writes a private `.env` (mode 0600) and never prints or replaces
+credentials. On the instance it reads the provisioned password from
+`~/workshop/.valkey.env` (or `WORKSHOP_CREDENTIALS_FILE`) and selects port
+16379; elsewhere it generates a random password for the Compose server on port
+6381. New files select `VALKEY_MODE=standalone`,
 `VALKEY_TLS=false`, and database `0`. Docker Compose reads `.env` automatically.
 `python-dotenv` reads the selected private file for every Python program,
 without overriding process variables. You do not need to activate a virtual
@@ -42,20 +53,19 @@ Change `VALKEY_PORT` / `VALKEY_ADMIN_PORT` in `.env` if those ports are occupied
 
 ## Inspect commands in Valkey Admin
 
-On the workshop instance, open Valkey Admin at `/proxy/8082/` and add a
-connection with host **127.0.0.1**, port **6381** (the lab server's loopback
-port; the shared Admin uses host networking). On your own machine with the
+On the workshop instance, open Valkey Admin at `/proxy/8082/` and use the
+**Workshop** connection (host **127.0.0.1**, port **16379**, user **default**,
+the password from `~/workshop/.valkey.env`). On your own machine with the
 `admin` profile, open `http://localhost:8082` and use host **valkey**, port
-**6379**. Either way: password authentication, user **default**, and the
-password from your private `.env`. Explicitly clear **Use TLS** in the
-connection form. In **Send Command**, verify `PING` and `INFO server`.
+**6379** and the password from your private `.env`. Explicitly clear **Use TLS**
+in the connection form. In **Send Command**, verify `PING` and `INFO server`.
 
-Start with Key/Value foundations: `SET`, `GET`, `TYPE`, key names, lifetimes,
-expiration, and removal. Then follow the String, Hash, Sorted Set, Pub/Sub, and
-List commands in this console before implementing each program. The full
-curriculum takes about four hours; the guide also lists a two-hour conference
-path. The local server is dedicated to your workshop. Examples use the plain
-`ds:` prefix to group keys for inspection and cleanup.
+The guide's Core data structures module (17 lessons) runs every command in
+Valkey Admin or `valkey-cli`; `benchmark.py` is its last lesson. The other
+programs (`cache.py`, `sessions.py`, `leaderboard.py`, `events.py`,
+`queues.py`, `dashboard.py`) are reused by the caching, sessions, leaderboards
+and queues modules. Examples use the plain `ds:` prefix to group keys for
+inspection and cleanup.
 If your browser is on another machine, forward the Admin port to your browser's
 machine.
 
