@@ -194,3 +194,27 @@ jobs:
       - name: Remove the module test server
         if: always()
         run: docker rm -f valkey-modules-ci || true
+
+  redis-to-valkey-migration:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workshops/redis-to-valkey-migration
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install --yes shellcheck
+      - run: shellcheck -x lab.sh matrix.sh lib/*.sh
+      - run: python3 -m unittest discover -s tests
+      - name: Migrate Redis OSS 7.2 to Valkey 9.2 with each tool over TLS and ACLs
+        run: |
+          ./matrix.sh --topologies standalone --tls on --acl on --versions 9.2 \
+            --strategies "native rdb riot shake-sync" --parallel 4 --keys 2000
+          cat results/summary.md
+          # Every run must match every key.
+          if tail -n +2 results/matrix.csv | grep -v ',MATCH,'; then exit 1; fi
+      - name: Keep the run logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redis-to-valkey-migration-logs
+          path: workshops/redis-to-valkey-migration/results/

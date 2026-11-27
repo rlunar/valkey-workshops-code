@@ -1,0 +1,8 @@
+# Generated passwords, private CA, staged node files
+.runtime/
+# Matrix logs; matrix.csv and summary.md are kept as evidence
+results/logs/
+results/.slot-*
+__pycache__/
+# The root .gitignore ignores Python build "lib/" folders; these are shell libraries.
+!lib/
