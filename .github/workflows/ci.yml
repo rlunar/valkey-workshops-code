@@ -218,3 +218,22 @@ jobs:
         with:
           name: redis-to-valkey-migration-logs
           path: workshops/redis-to-valkey-migration/results/
+
+  embedding-jobs-cdk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/embedding-jobs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: infra/embedding-jobs/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Unit tests and cdk-nag AwsSolutions checks
+        run: npm test
+      - run: python3 -m py_compile job/embed_job.py
+      - run: shellcheck run.sh

@@ -1,0 +1,28 @@
+{
+  "name": "embedding-jobs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "One-off GPU embedding jobs: Step Functions runs a SageMaker Training job that embeds an id/text Parquet table",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "synth": "cdk synth --strict",
+    "cdk": "cdk"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.278.0",
+    "cdk-nag": "3.1.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "aws-cdk": "2.1149.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  }
+}
