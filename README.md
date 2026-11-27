@@ -11,6 +11,7 @@ Hands-on applications, exercises, and supporting assets for learning caching pat
 | [`docs/`](docs/) | Shared FlughafenDB schema and correction SQL used by the workshop. |
 | [`infra/`](infra/) | Optional Ubuntu bootstrap script for workshop prerequisites. Review the script before running it on your system. |
 | [`infra/embedding-jobs/`](infra/embedding-jobs/) | CDK app for one-off GPU embedding runs (Step Functions + SageMaker Training job), used to embed the TMDB movies dataset. |
+| [`datasets/`](datasets/) | Prepared datasets for the search and recommendation labs. |
 
 ## Workshop topics
 
