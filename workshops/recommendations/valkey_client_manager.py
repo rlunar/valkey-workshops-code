@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlparse
 
 from dotenv import load_dotenv
 from glide_sync import (
+    AdvancedGlideClientConfiguration,
     GlideClient,
     GlideClientConfiguration,
     NodeAddress,
@@ -31,6 +32,7 @@ class ValkeyClientManager:
         default_port: int = 6379,
         url: str | None = None,
         request_timeout_ms: int = 5000,
+        connection_timeout_ms: int | None = None,
     ) -> None:
         load_dotenv(os.environ.get("WORKSHOP_ENV_FILE", ".env"), override=False)
         prefixes = [env_prefix]
@@ -78,6 +80,12 @@ class ValkeyClientManager:
             # Search returns a document mapping; vector values remain bytes.
             protocol=ProtocolVersion.RESP2,
             lazy_connect=True,
+            # None keeps GLIDE's default; raise it for servers that can pause, such as during a large index build.
+            advanced_config=(
+                AdvancedGlideClientConfiguration(connection_timeout=connection_timeout_ms)
+                if connection_timeout_ms
+                else None
+            ),
         )
         self._client: GlideClient | None = None
         self._lock = RLock()
