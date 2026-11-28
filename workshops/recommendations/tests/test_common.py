@@ -50,3 +50,10 @@ def test_shown_hides_vectors_and_quotes_queries():
     assert shown(b"\x00" * 4096) == "<4096-byte FLOAT32 vector>"
     assert shown("@title:Inter*") == "'@title:Inter*'"
     assert shown("FT.SEARCH") == "FT.SEARCH"
+
+
+def test_knn_clause_adds_ef_runtime_only_when_set():
+    from search import knn_clause
+
+    assert knn_clause(7) == "[KNN 7 @embedding $vector AS distance]"
+    assert knn_clause(7, 100) == "[KNN 7 @embedding $vector EF_RUNTIME 100 AS distance]"

@@ -65,21 +65,28 @@ def movie_vector(client, tmdb_id: int) -> bytes:
     return vector
 
 
-def knn(client, vector: bytes, *, k: int = 10, query: str = "*", fields: list[str] | None = None):
+def knn_clause(k: int, ef_runtime: int | None = None) -> str:
+    """The KNN part of a query. EF_RUNTIME keeps more candidates while walking the HNSW graph."""
+    ef = f" EF_RUNTIME {ef_runtime}" if ef_runtime else ""
+    return f"[KNN {k} @embedding $vector{ef} AS distance]"
+
+
+def knn(client, vector: bytes, *, k: int = 10, query: str = "*", fields: list[str] | None = None,
+        ef_runtime: int | None = None):
     """Vector search: the k nearest movies to `vector`, optionally among those matching `query`.
 
     `query=>[KNN ...]` is a hybrid query: the filter selects candidates first and
     the vector search ranks only those. `distance` is the cosine distance (0 = same direction).
     """
     fields = fields or [*LIST_FIELDS, "distance"]
-    return search_reply(run(client, "FT.SEARCH", MOVIES_INDEX, f"{query}=>[KNN {k} @embedding $vector AS distance]",
+    return search_reply(run(client, "FT.SEARCH", MOVIES_INDEX, f"{query}=>{knn_clause(k, ef_runtime)}",
                             "PARAMS", "2", "vector", vector, *returned(fields),
                             "SORTBY", "distance", "ASC", "LIMIT", "0", str(k), "DIALECT", "2"))
 
 
-def similar(client, tmdb_id: int, *, k: int = 10, query: str = "*"):
+def similar(client, tmdb_id: int, *, k: int = 10, query: str = "*", ef_runtime: int | None = None):
     """More like this: KNN from a movie's own vector, without the movie itself."""
-    total, rows = knn(client, movie_vector(client, tmdb_id), k=k + 1, query=query)
+    total, rows = knn(client, movie_vector(client, tmdb_id), k=k + 1, query=query, ef_runtime=ef_runtime)
     return total, [(key, fields) for key, fields in rows if key != f"{MOVIE_PREFIX}{tmdb_id}"][:k]
 
 

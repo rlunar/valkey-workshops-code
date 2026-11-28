@@ -18,6 +18,7 @@ for a command's options.
   trending                  most watched: FT.AGGREGATE vs a sorted-set counter
   recommend USER_ID         "Because you watched ..."
   watch USER_ID TMDB_ID     record a new watch, as the application would
+  clean                     drop both indexes and delete every key this workshop loaded
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ def main() -> None:
         p.add_argument("tmdb_id" if name == "similar" else "words", type=int if name == "similar" else str)
         p.add_argument("-k", type=int, default=10)
         p.add_argument("--filter", default="*", help="filter expression, e.g. '@genres_tags:{Comedy}'")
+        p.add_argument("--ef-runtime", type=int, help="HNSW candidates kept during the search (default 10)")
     p = commands.add_parser("history", help="a user's recent watches")
     p.add_argument("user_id", type=int)
     p.add_argument("--min-rating", type=float, default=0.5)
@@ -71,9 +73,11 @@ def main() -> None:
     p.add_argument("user_id", type=int)
     p.add_argument("tmdb_id", type=int)
     p.add_argument("--rating", type=float, default=4.5)
+    commands.add_parser("clean", help="drop the indexes and delete the workshop's keys")
     args = parser.parse_args()
 
-    with ValkeyClientManager(default_port=16379, request_timeout_ms=30_000) as manager:
+    # Valkey can pause for many seconds right after FT.CREATE over millions of keys; wait for it.
+    with ValkeyClientManager(default_port=16379, request_timeout_ms=30_000, connection_timeout_ms=60_000) as manager:
         dispatch(manager.client, args)
 
 
@@ -103,14 +107,14 @@ def dispatch(client, args) -> None:
         show(movie_rows(rows), ["tmdb_id", *search.LIST_FIELDS], f"Browse: {query}", total=total)
     elif args.command == "similar":
         title = client.hget(f"movie:{args.tmdb_id}", "title")
-        _, rows = search.similar(client, args.tmdb_id, k=args.k, query=args.filter)
+        _, rows = search.similar(client, args.tmdb_id, k=args.k, query=args.filter, ef_runtime=args.ef_runtime)
         show(movie_rows(rows), ["tmdb_id", *search.LIST_FIELDS, "distance"],
              f"More like {title.decode() if title else args.tmdb_id}")
     elif args.command == "semantic":
         started = time.perf_counter()
         vector = search.embed_query(args.words)
         console.print(f"[dim]embedded the query with Ollama[/dim]  [cyan]{(time.perf_counter() - started) * 1000:.0f} ms[/cyan]")
-        _, rows = search.knn(client, vector, k=args.k, query=args.filter)
+        _, rows = search.knn(client, vector, k=args.k, query=args.filter, ef_runtime=args.ef_runtime)
         show(movie_rows(rows), ["tmdb_id", *search.LIST_FIELDS, "distance"], f"Semantic search: {args.words}")
     elif args.command == "history":
         total, rows = history.user_history(client, args.user_id, min_rating=args.min_rating)
@@ -148,6 +152,11 @@ def dispatch(client, args) -> None:
         show([{"because you watched": r.seed, "title": r.title, "year": r.year, "votes": r.votes,
                "distance": f"{r.distance:.3f}"} for r in rows],
              ["because you watched", "title", "year", "votes", "distance"], f"Recommendations for user {args.user_id}")
+    elif args.command == "clean":
+        indexes.drop(client, WATCH_INDEX)
+        indexes.drop(client, MOVIES_INDEX)
+        deleted = indexes.delete_keys(client)
+        console.print(f"Deleted {deleted:,} keys")
     elif args.command == "watch":
         seq = int(time.time())
         history.record_watch(client, args.user_id, args.tmdb_id, args.rating, seq)

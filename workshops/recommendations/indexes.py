@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import time
 
+from glide_sync import TimeoutError as GlideTimeoutError
+
 from common import (
     DIMENSIONS,
     MOVIE_PREFIX,
     MOVIES_INDEX,
+    WATCH_COUNTS,
     WATCH_INDEX,
     WATCH_PREFIX,
     console,
@@ -75,7 +78,12 @@ def wait(client, index: str, poll_seconds: float = 10.0) -> dict[str, str]:
     """
     started = reported = time.monotonic()
     while True:
-        details = pairs(client.custom_command(["FT.INFO", index]))
+        try:
+            details = pairs(client.custom_command(["FT.INFO", index]))
+        except GlideTimeoutError:
+            # The backfill can keep Valkey busy for longer than one request timeout.
+            console.print(f"{index}: Valkey is busy, waiting")
+            continue
         if details.get("state") == "ready" or details.get("backfill_in_progress") == "0":
             console.print(f"{index}: {int(details.get('num_docs', 0)):,} documents, ready after "
                           f"{time.monotonic() - started:.0f} s")
@@ -97,3 +105,22 @@ def summary(client, index: str) -> dict[str, str]:
     details = info(client, index)
     keep = ("index_name", "num_docs", "num_records", "state", "backfill_complete_percent", "hash_indexing_failures")
     return {k: text(details.get(k)) for k in keep if k in details}
+
+
+def delete_keys(client, *, count: int = 5000) -> int:
+    """UNLINK every movie, watch and counter key, a SCAN page at a time.
+
+    SCAN visits the keyspace in small steps and UNLINK frees memory in the
+    background, so other clients keep being served while millions of keys go.
+    """
+    deleted = 0
+    for pattern in (f"{MOVIE_PREFIX}*", f"{WATCH_PREFIX}{{*}}:watch:*", WATCH_COUNTS):
+        cursor = "0"
+        while True:
+            cursor, keys = client.custom_command(["SCAN", cursor, "MATCH", pattern, "COUNT", str(count)])
+            cursor = text(cursor)
+            if keys:
+                deleted += int(client.custom_command(["UNLINK", *keys]))
+            if cursor == "0":
+                break
+    return deleted
