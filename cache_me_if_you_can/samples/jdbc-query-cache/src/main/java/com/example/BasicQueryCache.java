@@ -59,12 +59,20 @@ public class BasicQueryCache {
         // cacheEndpointAddrRw: The read/write endpoint for the Valkey cache server.
         // In production this would point to an ElastiCache/MemoryDB cluster; here we
         // use the local Valkey instance running on the default port 6379.
-        props.setProperty("cacheEndpointAddrRw", "localhost:6379");
+        String cacheEndpoint = System.getenv().getOrDefault("CACHE_ENDPOINT", "127.0.0.1:6379");
+        props.setProperty("cacheEndpointAddrRw", cacheEndpoint);
 
         // cacheUseSSL: Whether to use TLS when connecting to Valkey.
         // Set to "false" for local development; in production with ElastiCache/MemoryDB
         // you would set this to "true" for encrypted connections.
         props.setProperty("cacheUseSSL", "false");
+
+        String cachePassword = System.getenv("VALKEY_PASSWORD");
+        if (cachePassword == null || cachePassword.isBlank()) {
+            throw new IllegalStateException("Set VALKEY_PASSWORD in the private workshop .env");
+        }
+        props.setProperty("cacheUsername", System.getenv().getOrDefault("VALKEY_USERNAME", "default"));
+        props.setProperty("cachePassword", cachePassword);
 
         // ─── SQL Query with Cache Hint ─────────────────────────────────────────────
         // The "/* CACHE_PARAM(ttl=300s) */" prefix is a SQL hint recognized by the
@@ -94,7 +102,7 @@ public class BasicQueryCache {
         // ─── Connection ────────────────────────────────────────────────────────────
         printSection("CONNECTING");
         System.out.printf("   Database:  %s%s%s%n", CYAN, "MariaDB @ localhost:3306/flughafendb_large", RESET);
-        System.out.printf("   Cache:     %s%s%s%n", CYAN, "Valkey  @ localhost:6379", RESET);
+        System.out.printf("   Cache:     %s%s%s%n", CYAN, "Valkey @ " + cacheEndpoint, RESET);
         System.out.printf("   Plugin:    %s%s%s%n", CYAN, "remoteQueryCache", RESET);
         System.out.printf("   Cache TTL: %s%s%s%n", CYAN, "300s (5 minutes)", RESET);
 

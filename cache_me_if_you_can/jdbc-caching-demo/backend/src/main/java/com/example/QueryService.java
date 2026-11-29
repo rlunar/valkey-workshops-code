@@ -37,6 +37,8 @@ public class QueryService {
     @Value("${db.password}")                private String dbPassword;
     @Value("${cache.endpoint}")             private String cacheEndpoint;
     @Value("${cache.use-ssl}")              private String cacheUseSsl;
+    @Value("${cache.username:default}")     private String cacheUsername;
+    @Value("${cache.password:}")            private String cachePassword;
     @Value("${cache.name:}")               private String cacheName;
     @Value("${cache.iam-region:us-east-1}") private String cacheIamRegion;
 
@@ -165,6 +167,13 @@ public class QueryService {
             props.setProperty("cacheEndpointAddrRw", cacheEndpoint);
             props.setProperty("cacheEndpointAddrRo", cacheEndpoint);
             props.setProperty("cacheUseSSL", cacheUseSsl);
+            if (cacheName == null || cacheName.isBlank()) {
+                if (cachePassword == null || cachePassword.isBlank()) {
+                    throw new SQLException("Set CACHE_PASSWORD in the private backend .env");
+                }
+                props.setProperty("cacheUsername", cacheUsername);
+                props.setProperty("cachePassword", cachePassword);
+            }
             props.setProperty("cacheConnectionTimeoutMs", "5000");
             props.setProperty("cacheConnectionPoolSize", "10");
             props.setProperty("failWhenCacheDown", "false");

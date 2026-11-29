@@ -23,7 +23,7 @@
         <dependency>
             <groupId>software.amazon.jdbc</groupId>
             <artifactId>aws-advanced-jdbc-wrapper</artifactId>
-            <version>3.3.0</version>
+            <version>4.7.0</version>
         </dependency>
 
         <!-- Apache Commons Pool2 for connection pooling -->
@@ -88,8 +88,6 @@
                     <arguments>
                         <!-- Suppress Valkey Glide native access warnings -->
                         <argument>--enable-native-access=ALL-UNNAMED</argument>
-                        <!-- Suppress sun.misc.Unsafe deprecation warnings from protobuf in valkey-glide -->
-                        <argument>--sun-misc-unsafe-memory-access=allow</argument>
                         <!-- Suppress java.util.logging output from AWS JDBC Wrapper -->
                         <argument>-Djava.util.logging.config.file=/dev/null</argument>
                         <argument>-classpath</argument>

@@ -3,6 +3,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BACKEND_DIR="$SCRIPT_DIR/backend"
+BACKEND_PORT="${SERVER_PORT:-8081}"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 
 GREEN='\033[0;32m'
@@ -25,14 +26,14 @@ if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
 fi
 
 # --- Start backend ---
-echo -e "${YELLOW}Starting Spring Boot backend on :8080...${NC}"
+echo -e "${YELLOW}Starting Spring Boot backend on :$BACKEND_PORT...${NC}"
 "$BACKEND_DIR/gradlew" -p "$BACKEND_DIR" bootRun > /tmp/sample-app-backend.log 2>&1 &
 BACKEND_PID=$!
 
 # Wait for backend to be ready
 echo -n "Waiting for backend"
 for i in $(seq 1 30); do
-    if curl -sf http://localhost:8080/api/query/info > /dev/null 2>&1; then
+    if curl -sf "http://localhost:$BACKEND_PORT/api/query/info" > /dev/null 2>&1; then
         echo -e " ${GREEN}ready${NC}"
         break
     fi
@@ -60,7 +61,7 @@ fi
 echo -e "${GREEN}"
 echo "========================================"
 echo "  App running at http://localhost:5173  "
-echo "  Backend API  at http://localhost:8080 "
+echo "  Backend and UI at http://localhost:$BACKEND_PORT "
 echo "  Press Ctrl+C to stop both             "
 echo "========================================"
 echo -e "${NC}"

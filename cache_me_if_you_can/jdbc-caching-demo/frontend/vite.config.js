@@ -6,9 +6,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:8080'
+      '/api': 'http://localhost:8081'
     }
   },
-  // In production build, /api calls go to same host (nginx proxies to Spring Boot)
-  base: '/'
+  // Relative asset and API paths, so the built app also works under a path prefix such as
+  // code-server's /proxy/8081/ on the workshop instance.
+  base: './'
 })

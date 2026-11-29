@@ -4,7 +4,7 @@ import QueryPanel from './components/QueryPanel'
 import RunHistory from './components/RunHistory'
 import styles from './App.module.css'
 
-const API = '/api'
+const API = 'api' // relative: works at / and under a path prefix
 
 const DEFAULT_SQL = `SELECT
     al.airlinename AS airline,

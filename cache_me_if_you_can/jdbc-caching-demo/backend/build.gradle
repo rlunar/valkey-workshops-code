@@ -19,7 +19,7 @@ dependencies {
     implementation 'com.mysql:mysql-connector-j:8.3.0'
 
     // AWS Advanced JDBC Wrapper - Maven Central
-    implementation 'software.amazon.jdbc:aws-advanced-jdbc-wrapper:3.3.0'
+    implementation 'software.amazon.jdbc:aws-advanced-jdbc-wrapper:4.7.0'
 
     // Required runtime deps for Remote Query Cache Plugin
     implementation 'org.apache.commons:commons-pool2:2.11.1'

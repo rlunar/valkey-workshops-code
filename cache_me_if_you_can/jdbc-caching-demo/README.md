@@ -17,7 +17,7 @@ Before running this app, you need the following infrastructure in place:
 - Amazon Aurora PostgreSQL cluster
 - Amazon ElastiCache for Valkey cluster
 - Both clusters must be in the same VPC as the EC2 instance you will deploy to
-- EC2 instance with Java 17+ installed and port 8080 open in its security group
+- EC2 instance with Java 17+ installed and port 8081 open in its security group
 - For local development: SSH access to the EC2 instance (for tunneling)
 
 ---
@@ -97,7 +97,7 @@ graph TD
     User["👤 User (Browser)"]
 
     subgraph EC2["EC2 Instance (same VPC)"]
-        SpringBoot["Spring Boot App\n:8080"]
+        SpringBoot["Spring Boot App\n:8081"]
     end
 
     subgraph VPC["AWS VPC"]
@@ -105,7 +105,7 @@ graph TD
         Valkey["Amazon ElastiCache\nfor Valkey\n:6379"]
     end
 
-    User -->|"HTTP :8080"| SpringBoot
+    User -->|"HTTP :8081"| SpringBoot
     SpringBoot -->|"Direct JDBC\n(cache miss path)"| Aurora
     SpringBoot -->|"JDBC Wrapper\nRemote Query Cache Plugin"| Valkey
     Valkey -->|"Cache miss → fetch"| Aurora
@@ -198,7 +198,7 @@ CACHE_USE_SSL=false
 ./sample-app/run.sh
 ```
 
-This installs frontend deps if needed, starts Spring Boot on `:8080`, waits for it to be healthy, then starts the Vite dev server on `:5173`.
+This installs frontend deps if needed, starts Spring Boot on `:8081` (set `SERVER_PORT` to change it), waits for it to be healthy, then starts the Vite dev server on `:5173`.
 
 Open `http://localhost:5173` in your browser.
 
@@ -230,7 +230,7 @@ CACHE_USE_SSL=false
 **Access the app:**
 
 ```
-http://<EC2_PUBLIC_IP>:8080
+http://<EC2_PUBLIC_IP>:8081
 ```
 
 ---
