@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harvest</title>
+  <style>
+    :root { --night: #1a2026; --aura: #30176e; --blue: #6983ff; --paper: #fffdfa; --grey: #718096; }
+    * { box-sizing: border-box; }
+    body { margin: 0; display: flex; height: 100vh; background: var(--night); color: var(--paper);
+           font: 14px/1.4 "Open Sans", "Segoe UI", sans-serif; }
+    #game { flex: 1; min-width: 0; }
+    aside { width: 280px; padding: 16px; background: #12161b; overflow-y: auto; }
+    h1 { margin: 0 0 4px; font-size: 22px; } h2 { margin: 18px 0 6px; font-size: 14px; color: var(--blue); }
+    p { margin: 0 0 8px; color: #cbd5e0; } .small { font-size: 12px; color: var(--grey); }
+    ol { margin: 0; padding-left: 26px; } li { padding: 1px 0; } li.me { color: #ffd36e; font-weight: 600; }
+    #join { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(18, 22, 27, .92); }
+    #join form { padding: 24px; background: var(--aura); border-radius: 12px; width: 320px; }
+    #join input, #join button { width: 100%; margin-top: 10px; padding: 8px; font: inherit; border-radius: 6px; border: 0; }
+    #join button { background: var(--blue); color: white; font-weight: 600; cursor: pointer; }
+    .legend span { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 8px; border-radius: 50%; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <aside>
+    <h1>Harvest</h1>
+    <p>Gather <b style="color:#7bd88f">food</b> (1), <b style="color:#c89b6d">wood</b> (2) and <b style="color:#cbd5e0">stone</b> (3).
+       Population is your score. Steer with the mouse or the arrow keys. Settlements that touch just push each other apart.</p>
+    <p class="legend small"><span style="background:#ffd36e"></span>you <span style="background:#6983ff"></span>greedy
+       <span style="background:#e87ea1"></span>wanderer <span style="background:#4fd1c5"></span>farmer</p>
+    <h2>You</h2>
+    <p id="me">Joining…</p>
+    <h2>Around you</h2>
+    <ol id="around"></ol>
+    <h2>Top 10 (from Valkey)</h2>
+    <ol id="top"></ol>
+    <p class="small" id="stats"></p>
+  </aside>
+  <div id="join">
+    <form>
+      <h1>Harvest</h1>
+      <p>Play against 1,000 bots. Your name is your key on the board.</p>
+      <input id="name" value="you" maxlength="16" pattern="[A-Za-z0-9_\-]+" required aria-label="Name">
+      <button type="submit">Play</button>
+    </form>
+  </div>
+  <script src="static/vendor/phaser.min.js"></script>
+  <script src="static/game.js"></script>
+</body>
+</html>
