@@ -191,10 +191,11 @@ slowlog() {
     printf '== %s\n' "$node"
     cli "$node" --json SLOWLOG GET 128 2>/dev/null | python3 -c '
 import json, sys
-rows = json.load(sys.stdin) or []
+# RESTORE payloads are binary: decode leniently and show long or unprintable arguments as "…".
+rows = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "null") or []
 rows.sort(key=lambda r: -r[2])
 for r in rows[:8]:
-    args = " ".join(str(a) for a in r[3])[:70]
+    args = " ".join(a if len(a) <= 48 and a.isprintable() else "…" for a in map(str, r[3]))[:70]
     print(f"  {r[2] / 1000:9.1f} ms  {args}")
 if not rows:
     print("  (nothing over 10 ms)")
