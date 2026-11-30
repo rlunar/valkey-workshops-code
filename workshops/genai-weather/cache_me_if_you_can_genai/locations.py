@@ -136,7 +136,7 @@ class LocationResolver:
             or not isinstance(longitude, (int, float))
         ):
             raise UnknownLocationError(
-                "OpenWeatherMap returned an incomplete location match"
+                "The geocoder returned an incomplete location match"
             )
 
         timezone = self.timezone_finder.timezone_at(

@@ -1,23 +1,23 @@
-"""Flask API for natural-language OpenWeatherMap questions."""
+"""Flask API for natural-language weather questions, answered from Open-Meteo."""
 
 from __future__ import annotations
+
 import os
 from typing import Any
+
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
-from valkey_client_manager import ValkeyClientManager
-from timezonefinder import TimezoneFinder
+from open_meteo_api.client import FORECAST_CACHE_KEY_PREFIX, OpenMeteoClient, OpenMeteoError
+from open_meteo_api.geocoding import GEOCODING_CACHE_KEY_PREFIX, OpenMeteoGeocodingClient
 from openweathermap_api.cache import ValkeyJsonCache
-from openweathermap_api.client import OpenWeatherMapClient, OpenWeatherMapError
-from openweathermap_api.geocoding import (
-    GEOCODING_CACHE_KEY_PREFIX,
-    OpenWeatherMapGeocodingClient,
-)
+from timezonefinder import TimezoneFinder
+from valkey_client_manager import ValkeyClientManager
+
 from .cache import SemanticWeatherCache, SentenceTransformerEmbedder
 from .locations import LocationResolver, UnknownLocationError
 from .normalizer import PromptNormalizationError, PromptNormalizer
 from .service import WeatherQuestionService
-from .weather import OpenWeatherMapWeatherProvider
+from .weather import OpenMeteoWeatherProvider
 
 load_dotenv(os.environ.get("WORKSHOP_ENV_FILE", ".env"), override=False)
 
@@ -29,14 +29,6 @@ def _boolean(name: str, default: bool = False) -> bool:
     return value.strip().casefold() in {"1", "true", "yes", "on"}
 
 
-def _api_key() -> str | None:
-    return (
-        os.getenv("OPENWEATHERMAP_API_KEY")
-        or os.getenv("OPENWEATHER_API_KEY")
-        or os.getenv("OWM_API_KEY")
-    )
-
-
 def _valkey_client(prefix: str, fallback_prefix: str) -> Any:
     manager = ValkeyClientManager(
         env_prefix=prefix, fallback_prefix=fallback_prefix, default_port=16379
@@ -46,43 +38,34 @@ def _valkey_client(prefix: str, fallback_prefix: str) -> Any:
 
 def create_service_from_environment() -> WeatherQuestionService:
     response_cache = None
-    if _boolean("OPENWEATHERMAP_CACHE_ENABLED", True):
+    if _boolean("OPEN_METEO_CACHE_ENABLED", True):
         response_cache = ValkeyJsonCache(
-            _valkey_client("OPENWEATHERMAP_CACHE", "VECTOR"),
-            ttl_seconds=int(os.getenv("OPENWEATHERMAP_CACHE_TTL_SECONDS", "600")),
+            _valkey_client("OPEN_METEO_CACHE", "VECTOR"),
+            ttl_seconds=int(os.getenv("OPEN_METEO_CACHE_TTL_SECONDS", "600")),
+            key_prefix=FORECAST_CACHE_KEY_PREFIX,
         )
     geocoding_cache = None
-    if _boolean("OPENWEATHERMAP_GEOCODING_CACHE_ENABLED", True):
+    if _boolean("OPEN_METEO_GEOCODING_CACHE_ENABLED", True):
         geocoding_cache = ValkeyJsonCache(
-            _valkey_client("OPENWEATHERMAP_GEOCODING_CACHE", "VECTOR"),
-            ttl_seconds=int(
-                os.getenv("OPENWEATHERMAP_GEOCODING_CACHE_TTL_SECONDS", "86400")
-            ),
+            _valkey_client("OPEN_METEO_GEOCODING_CACHE", "VECTOR"),
+            ttl_seconds=int(os.getenv("OPEN_METEO_GEOCODING_CACHE_TTL_SECONDS", "86400")),
             key_prefix=GEOCODING_CACHE_KEY_PREFIX,
         )
-    api_key = _api_key()
-    timeout_seconds = float(os.getenv("OPENWEATHERMAP_TIMEOUT_SECONDS", "10"))
-    geocoding_client = OpenWeatherMapGeocodingClient(
-        api_key,
-        base_url=os.getenv(
-            "OPENWEATHERMAP_GEOCODING_BASE_URL",
-            "https://api.openweathermap.org/geo/1.0/direct",
-        ),
+    timeout_seconds = float(os.getenv("OPEN_METEO_TIMEOUT_SECONDS", "10"))
+    geocoding_client = OpenMeteoGeocodingClient(
+        base_url=os.getenv("OPEN_METEO_GEOCODING_BASE_URL", "https://geocoding-api.open-meteo.com/v1/search"),
         timeout_seconds=timeout_seconds,
         cache=geocoding_cache,
     )
     location_resolver = LocationResolver(
         geocoder=geocoding_client, timezone_finder=TimezoneFinder(in_memory=True)
     )
-    weather_client = OpenWeatherMapClient(
-        api_key,
-        base_url=os.getenv(
-            "OPENWEATHERMAP_BASE_URL", "https://api.openweathermap.org/data/4.0/onecall"
-        ),
+    weather_client = OpenMeteoClient(
+        base_url=os.getenv("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1/forecast"),
         timeout_seconds=timeout_seconds,
         cache=response_cache,
     )
-    weather_provider = OpenWeatherMapWeatherProvider(weather_client)
+    weather_provider = OpenMeteoWeatherProvider(weather_client)
     semantic_cache = None
     if _boolean("GENAI_WEATHER_CACHE_ENABLED", True):
         cache_client = _valkey_client("GENAI_WEATHER_CACHE", "VECTOR")
@@ -123,8 +106,8 @@ def create_app(
     def handle_prompt_error(error: ValueError) -> tuple[Any, int]:
         return (jsonify({"error": str(error)}), 400)
 
-    @app.errorhandler(OpenWeatherMapError)
-    def handle_weather_error(error: OpenWeatherMapError) -> tuple[Any, int]:
+    @app.errorhandler(OpenMeteoError)
+    def handle_weather_error(error: OpenMeteoError) -> tuple[Any, int]:
         return (jsonify({"error": error.message}), error.status_code)
 
     @app.get("/")
@@ -137,8 +120,10 @@ def create_app(
                     "prompt": "What's the weather today in Buenos Aires?",
                     "units": "metric",
                 },
+                "attribution": "Weather data by Open-Meteo.com (CC BY 4.0)",
                 "cache_layers": [
-                    "OpenWeatherMap response cache (Valkey JSON)",
+                    "Open-Meteo geocoding cache (Valkey JSON)",
+                    "Open-Meteo forecast cache (Valkey JSON)",
                     "Interpreted answer cache (exact + semantic)",
                 ],
             }
@@ -149,8 +134,9 @@ def create_app(
         return jsonify(
             {
                 "status": "ok",
-                "openweathermap_configured": question_service.weather_provider.is_configured,
-                "openweathermap_response_cache_enabled": question_service.weather_provider.response_cache_enabled,
+                "weather_provider": "open-meteo",
+                "weather_configured": question_service.weather_provider.is_configured,
+                "weather_response_cache_enabled": question_service.weather_provider.response_cache_enabled,
                 "interpreted_answer_cache_enabled": question_service.semantic_cache
                 is not None,
                 "cache_clear_allowed": allow_cache_clear,
@@ -208,9 +194,10 @@ def create_app(
 
 
 def main() -> None:
+    import logging
+
     from rich.console import Console
     from rich.logging import RichHandler
-    import logging
 
     logging.basicConfig(
         level=logging.INFO, handlers=[RichHandler(rich_tracebacks=True)]

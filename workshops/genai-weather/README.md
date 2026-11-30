@@ -1,14 +1,15 @@
 Runnable native GLIDE reference for the GenAI weather workshop. Python 3.13 and
-uv are required. The application uses OpenWeatherMap's API, exact prompt
-pointers, and FLOAT32 semantic vectors with Valkey JSON and Search.
+uv are required. The application reads weather from Open-Meteo, which needs no
+API key, and caches it with exact prompt pointers and FLOAT32 semantic vectors
+in Valkey JSON and Search.
 
 ```bash
 uv sync --locked
 uv run python setup_env.py
 ```
 
-Edit the private `.env` and add `OPENWEATHERMAP_API_KEY`. For an existing workshop
-service, use its native password and endpoint. For a local server:
+For an existing workshop service, use its native password and endpoint. For a
+local server:
 
 ```bash
 docker compose up -d --wait
@@ -25,9 +26,7 @@ The Compose file publishes the bundle on `127.0.0.1:${VALKEY_BUNDLE_PORT:-16379}
 If port 16379 is already in use locally, set `VALKEY_BUNDLE_PORT` in `.env` and
 point the application at the same port with `VALKEY_PORT`.
 
-The public lab API listens on loopback port 5001 by default. The independent raw
-weather proxy is available with `uv run python -m openweathermap_api` on loopback
-port 5000. Cache clearing is disabled by default. Each client is owned by
+The public lab API listens on loopback port 5001 by default. Cache clearing is disabled by default. Each client is owned by
 `ValkeyClientManager`; its process shutdown hook closes the connection. Logging
 and startup output use Rich. Models load lazily on the first embedding request.
 
@@ -39,3 +38,13 @@ GLIDE client and module-command migration lives in this repository. Upstream doe
 a provisioned `.valkey.env` found beside the private environment, in an ancestor,
 or under `~/workshop`. `WORKSHOP_CREDENTIALS_FILE` can select the credential file
 explicitly. A random local password is generated only when none is available.
+
+## Weather data
+
+Forecasts and place names come from the [Open-Meteo](https://open-meteo.com)
+forecast and geocoding APIs (`open_meteo_api`). Weather data by Open-Meteo.com,
+licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The free API
+is for non-commercial use and has fair-use limits; see the
+[Open-Meteo terms](https://open-meteo.com/en/terms). The `openweathermap_api`
+package is kept for its Valkey JSON cache (`openweathermap_api.cache`), which
+both clients use, and for its OpenWeatherMap client, which needs a key.

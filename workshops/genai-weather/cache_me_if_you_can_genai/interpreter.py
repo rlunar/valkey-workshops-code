@@ -1,4 +1,4 @@
-"""Convert structured OpenWeatherMap records into concise bot replies."""
+"""Convert structured weather records into concise bot replies."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class WeatherInterpreter(Protocol):
 
 
 class ProseWeatherInterpreter:
-    """Produce deterministic prose from OpenWeatherMap timeline records."""
+    """Produce deterministic prose from weather records."""
 
     def interpret(self, intent: WeatherIntent, weather: dict[str, Any]) -> str:
         records = self._flatten_records(weather.get("records", []))
@@ -26,7 +26,7 @@ class ProseWeatherInterpreter:
         if not records:
             return (
                 f"The weather in {location} {period} is unavailable because "
-                "OpenWeatherMap returned no records for the requested period."
+                "the weather service returned no records for the requested period."
             )
 
         descriptions = self._descriptions(records)
