@@ -1,0 +1,31 @@
+# A Valkey Cluster declared to the Valkey operator (valkey.io/v1alpha1, an early API that may change):
+# 3 shards with one replica each, persistent volumes, and an application user with a password
+# from the Secret valkey-cluster-users (create-users-secret.sh). The default user stays disabled.
+apiVersion: valkey.io/v1alpha1
+kind: ValkeyCluster
+metadata:
+  name: shop
+  namespace: valkey-operator-demo
+spec:
+  image: valkey/valkey:9.2-alpine
+  shards: 3
+  replicasPerShard: 1
+  persistence:
+    size: 1Gi
+  config:
+    cluster-node-timeout: "5000"   # detect a failed primary in 5 s instead of 15
+    appendonly: "yes"
+    maxmemory: "128mb"
+    maxmemory-policy: allkeys-lru
+  acl:
+    users:
+      - name: app
+        password:
+          secret:
+            name: valkey-cluster-users
+            keys: [app]
+        commands:
+          allow: ["@read", "@write", "@connection", "cluster|info", "cluster|shards", "cluster|keyslot"]
+          deny: ["@dangerous"]
+        keys:
+          readWrite: ["shop:*"]

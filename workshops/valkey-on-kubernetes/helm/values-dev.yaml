@@ -1,0 +1,10 @@
+# Release "valkey-dev": one Valkey pod, no replicas, no persistence, no password.
+# Good for a quick try in a lab cluster only.
+image:
+  tag: "9.2-alpine"
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

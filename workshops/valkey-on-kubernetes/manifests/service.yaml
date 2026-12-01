@@ -1,0 +1,20 @@
+# A headless Service: no virtual IP; DNS returns each pod, and each pod gets a stable name
+# valkey-<n>.valkey-cluster.valkey-demo.svc.cluster.local.
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey-cluster
+  namespace: valkey-demo
+  labels:
+    app: valkey
+spec:
+  clusterIP: None
+  ports:
+    - port: 6379
+      targetPort: 6379
+      name: client
+    - port: 16379
+      targetPort: 16379
+      name: cluster-bus
+  selector:
+    app: valkey

@@ -1,0 +1,11 @@
+# Voluntary disruptions (node drains, upgrades) may take at most one Valkey pod at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: valkey
+  namespace: valkey-demo
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: valkey

@@ -1,0 +1,34 @@
+# Release "valkey-prod": a primary and two replicas, each with its own volume,
+# ACL authentication from a Secret, and TLS from a Secret. make-secrets.sh creates both.
+image:
+  tag: "9.2-alpine"
+replica:
+  enabled: true
+  replicas: 3            # the primary included
+  replicationUser: replicator
+  minReplicasToWrite: 1  # refuse writes when no replica is in sync
+persistence:
+  enabled: true
+  size: 1Gi
+auth:
+  enabled: true
+  usersExistingSecret: valkey-users  # one key per user, holding its password
+  aclUsers:
+    default:
+      permissions: "~* &* +@all"
+    replicator:
+      permissions: "+psync +replconf +ping"
+    app:
+      permissions: "~app:* +@all -@dangerous"
+tls:
+  enabled: true
+  existingSecret: valkey-tls  # server.crt, server.key, ca.crt
+extraConfig: |
+  maxmemory 128mb
+  maxmemory-policy allkeys-lru
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
