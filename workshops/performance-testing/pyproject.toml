@@ -1,0 +1,20 @@
+[project]
+name = "valkey-performance-testing"
+version = "0.1.0"
+description = "Measure a workload on Valkey, replay it with valkey-benchmark and GLIDE, and size a server from the results"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.2.5",
+    "pyarrow>=21",
+    "python-dotenv==1.2.4",
+    "rich==15.0.0",
+    "valkey-glide>=2.6,<3",
+]
+
+[dependency-groups]
+test = [
+    "pytest>=8,<10",
+]
+
+[tool.uv]
+package = false
