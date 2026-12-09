@@ -1,0 +1,23 @@
+# Only for your own machine: the workshop instance already runs Valkey Bundle on
+# 127.0.0.1:16379. Published to loopback only.
+services:
+  valkey:
+    image: valkey/valkey:9.2-alpine
+    ports:
+      - "127.0.0.1:${VALKEY_PORT:-6382}:6379"
+    environment:
+      VALKEY_PASSWORD: "${VALKEY_PASSWORD:?Run setup_env.py first}"
+      VALKEYCLI_AUTH: "${VALKEY_PASSWORD:?Run setup_env.py first}"
+    command:
+      - sh
+      - -c
+      - >-
+        exec docker-entrypoint.sh valkey-server
+        --requirepass "$$VALKEY_PASSWORD"
+        --maxmemory 512mb
+        --maxmemory-policy noeviction
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

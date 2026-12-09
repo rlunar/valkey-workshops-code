@@ -1,0 +1,21 @@
+# Loopback only: on the workshop instance you open it through code-server's
+# /proxy/8502/ (behind the code-server password); on your machine at localhost.
+[server]
+address = "127.0.0.1"
+port = 8502
+headless = true
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "dark"
+primaryColor = "#6983FF"
+backgroundColor = "#141829"
+secondaryBackgroundColor = "#1d2140"
+textColor = "#F7FBFE"
+font = "sans serif"

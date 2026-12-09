@@ -12,6 +12,7 @@ so each project below is available at `~/workshop/valkey/workshops/<project>`.
 | [`genai-weather/`](genai-weather/) | Cache me if you can: GenAI edition |
 | [`semantic-faq/`](semantic-faq/) | From Cache-Aside to Semantic Cache |
 | [`valkey-data-structures/`](valkey-data-structures/) | High-performance data structures |
+| [`valkey-flix/`](valkey-flix/) | Core data structures: the Valkey Flix streaming app (Streamlit, TMDB posters), port 8502 |
 | [`redis-to-valkey-migration/`](redis-to-valkey-migration/) | Migrating from Redis OSS 7.2 to Valkey (shell lab; Docker only, no `uv` project) |
 | [`python-common/`](python-common/) | Shared `ValkeyClientManager` and GLIDE helpers |
 
