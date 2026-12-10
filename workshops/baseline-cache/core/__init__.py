@@ -2,7 +2,7 @@
 Core module for connection management.
 
 Provides centralized connection factories for:
-- RDBMS (MySQL, MariaDB, PostgreSQL) via SQLAlchemy
+- RDBMS (PostgreSQL by default; MySQL and MariaDB) via SQLAlchemy
 - Native Valkey GLIDE cache connections
 """
 

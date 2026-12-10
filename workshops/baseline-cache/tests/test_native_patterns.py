@@ -78,36 +78,41 @@ def test_stampede_metrics_do_not_claim_success_for_errors():
 
 def test_cache_aside_database_result_and_empty_result(cache, database):
     dao = CacheAside(db_engine=database, cache=cache)
-    query = "SELECT flight_id, flightno FROM flight WHERE flight_id = 1"
+    query = "SELECT flight_id, route_no FROM flights WHERE flight_id = 115"
     rows, source, _ = dao.execute_query(query)
-    assert source == "CACHE_MISS" and rows[0]["flightno"] == "WS001"
+    assert source == "CACHE_MISS" and rows[0]["route_no"] == "PG0231"
     assert dao.execute_query(query)[:2] == (rows, "CACHE_HIT")
     assert dao.invalidate_query(query)
     assert dao.execute_query(query)[1] == "CACHE_MISS"
-    missing = "SELECT flight_id FROM flight WHERE flight_id = -1"
+    missing = "SELECT flight_id FROM flights WHERE flight_id = -1"
     assert dao.execute_query(missing)[0] == []
 
 
 def test_write_through_commits_database_and_refreshes_native_cache(cache, database):
     dao = WriteThroughCache(db_engine=database, cache=cache)
-    original = dao.get_flight(1)[0]
-    assert original["flightno"] == "WS001"
-    departure = datetime(2026, 11, 23, 11)
-    arrival = departure + timedelta(hours=2)
-    success, queries = dao.update_flight_departure(1, departure, arrival)
+    original = dao.get_flight(115)[0]
+    assert original["flightno"] == "PG0231" and original["from_airport"] == "CKG"
+    departure = datetime.fromisoformat(original["departure"]) + timedelta(hours=2)
+    arrival = datetime.fromisoformat(original["arrival"]) + timedelta(hours=2)
+    success, queries = dao.update_flight_departure(115, departure, arrival, user="pytest")
     assert success and len(queries) == 3
-    stored = json.loads(cache.get("flight:1"))
-    assert stored["departure"].startswith("2026-11-23 11:00")
+    stored = json.loads(cache.get("flight:115"))
+    assert datetime.fromisoformat(stored["departure"]) == departure
     with database.connect() as connection:
-        assert connection.execute(text("SELECT COUNT(*) FROM flight_log")).scalar() == 1
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM flight_changes WHERE changed_by = 'pytest' AND departure_new = :d"),
+            {"d": departure},
+        ).scalar() == 1
 
 
 def test_write_behind_atomic_publish_recovery_and_dead_letter(cache, database):
     dao = WriteBehindCache(db_engine=database, cache=cache, max_retries=2)
-    assert dao.get_flight(1)[0]["flightno"] == "WS001"
-    departure = datetime(2026, 11, 23, 13)
-    assert dao.update_flight_departure(1, departure, departure + timedelta(hours=2))[0]
-    assert json.loads(cache.get("flight:1"))["departure"] == departure.isoformat()
+    original = dao.get_flight(115)[0]
+    assert original["flightno"] == "PG0231"
+    departure = datetime.fromisoformat(original["departure"]) + timedelta(hours=3)
+    arrival = datetime.fromisoformat(original["arrival"]) + timedelta(hours=3)
+    assert dao.update_flight_departure(115, departure, arrival, user="pytest")[0]
+    assert json.loads(cache.get("flight:115"))["departure"] == departure.isoformat()
     assert dao.get_queue_length() == 1
     # Simulate a worker stopping after its atomic claim, before database commit.
     claimed = cache.client.lmove(
@@ -119,7 +124,9 @@ def test_write_behind_atomic_publish_recovery_and_dead_letter(cache, database):
     assert (processed, failed) == (1, 0)
     assert dao.get_queue_length() == 0
     with database.connect() as connection:
-        assert connection.execute(text("SELECT departure FROM flight")).scalar().startswith("2026-11-23 13:00")
+        assert connection.execute(
+            text("SELECT scheduled_departure FROM flights WHERE flight_id = 115")
+        ).scalar() == departure
     cache.client.rpush(dao.QUEUE_KEY, ['{"flight_id":999}'])
     assert dao.process_queue(batch_size=1)[1] == 1
     assert dao.process_queue(batch_size=1)[1] == 1

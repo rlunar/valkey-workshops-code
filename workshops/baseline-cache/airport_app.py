@@ -5,8 +5,8 @@ import pandas as pd
 import plotly.express as px
 import os
 from dotenv import load_dotenv
-from sqlalchemy import bindparam, text
-from core import get_cache_client, get_db_engine, quote_identifier
+from sqlalchemy import text
+from core import get_cache_client, get_db_engine
 
 # Load environment variables
 load_dotenv(os.environ.get("WORKSHOP_ENV_FILE", ".env"))
@@ -14,7 +14,7 @@ load_dotenv(os.environ.get("WORKSHOP_ENV_FILE", ".env"))
 # --- CONNECTIVITY ---
 @st.cache_resource
 def get_db_connection():
-    """Get database engine (supports MySQL, MariaDB, PostgreSQL)"""
+    """Get the PostgreSQL airline database engine"""
     return get_db_engine()
 
 def get_cache_connection():
@@ -23,81 +23,89 @@ def get_cache_connection():
 
 
 def get_flight_sql_query():
-    """Build the portable flight-details SQL shown and executed by the app."""
-    engine = get_db_connection()
-    from_column = quote_identifier(engine, "from")
-    to_column = quote_identifier(engine, "to")
+    """One flight with its route, airports and airplane.
 
-    return f"""
+    routes keeps one row per validity period, so the join picks the version of
+    the route that was in force at the flight's scheduled departure.
+    """
+    return """
         SELECT
             f.flight_id,
-            a.airlinename as airline,
-            af.iata as from_airport,
-            at.iata as to_airport,
-            f.departure,
-            f.arrival,
-            'On Time' as status
-        FROM flight f
-        JOIN airline a ON f.airline_id = a.airline_id
-        JOIN airport af ON f.{from_column} = af.airport_id
-        JOIN airport at ON f.{to_column} = at.airport_id
+            f.route_no AS flightno,
+            r.departure_airport AS from_airport,
+            r.arrival_airport AS to_airport,
+            f.scheduled_departure AS departure,
+            f.scheduled_arrival AS arrival,
+            f.status,
+            ap.model AS airplane,
+            dep.city AS from_city,
+            arr.city AS to_city
+        FROM flights f
+        JOIN routes r ON r.route_no = f.route_no
+                     AND r.validity @> f.scheduled_departure
+        JOIN airplanes ap ON ap.airplane_code = r.airplane_code
+        JOIN airports dep ON dep.airport_code = r.departure_airport
+        JOIN airports arr ON arr.airport_code = r.arrival_airport
         WHERE f.flight_id = :flight_id
     """.strip()
 
 
 def get_manifest_sql_query():
-    """Build the manifest SQL shown and executed by the app."""
+    """Every passenger on one flight, with the seat from the boarding pass."""
     return """
         SELECT
-            b.seat,
-            p.firstname,
-            p.lastname,
-            p.passportno,
-            pd.country,
-            b.price
-        FROM booking b
-        JOIN passenger p ON b.passenger_id = p.passenger_id
-        LEFT JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-        WHERE b.flight_id = :flight_id
-        ORDER BY b.seat ASC
+            bp.seat_no AS seat,
+            t.passenger_name,
+            t.passenger_id,
+            s.fare_conditions,
+            s.price
+        FROM segments s
+        JOIN tickets t ON t.ticket_no = s.ticket_no
+        LEFT JOIN boarding_passes bp ON bp.ticket_no = s.ticket_no
+                                    AND bp.flight_id = s.flight_id
+        WHERE s.flight_id = :flight_id
+        ORDER BY bp.seat_no
     """.strip()
 
 
 def get_passenger_flights_sql_query():
-    """Build the portable passenger-flight SQL shown and executed by the app."""
-    engine = get_db_connection()
-    from_column = quote_identifier(engine, "from")
-    to_column = quote_identifier(engine, "to")
+    """A passenger's last 10 flights.
 
-    return f"""
+    tickets has no index on passenger_id, so PostgreSQL scans all 21 million
+    tickets to find this passenger: the slow query the cache is for.
+    MATERIALIZED keeps that scan first, then the joins use primary keys.
+    """
+    return """
+        WITH trips AS MATERIALIZED (
+            SELECT ticket_no, book_ref, passenger_name
+            FROM tickets
+            WHERE passenger_id = :passenger_id
+        )
         SELECT
-            b.booking_id,
-            b.seat,
-            b.price,
-            f.flightno,
-            f.departure,
-            f.arrival,
-            dep_airport.name AS departure_airport,
-            dep_airport.iata AS departure_iata,
-            arr_airport.name AS arrival_airport,
-            arr_airport.iata AS arrival_iata,
-            al.airlinename,
-            al.iata AS airline_iata,
-            at.identifier AS aircraft_type,
-            ap.capacity AS aircraft_capacity,
-            p.firstname,
-            p.lastname,
-            p.passportno
-        FROM booking b
-        JOIN flight f ON b.flight_id = f.flight_id
-        JOIN airport dep_airport ON f.{from_column} = dep_airport.airport_id
-        JOIN airport arr_airport ON f.{to_column} = arr_airport.airport_id
-        JOIN airline al ON f.airline_id = al.airline_id
-        JOIN airplane ap ON f.airplane_id = ap.airplane_id
-        JOIN airplane_type at ON ap.type_id = at.type_id
-        JOIN passenger p ON b.passenger_id = p.passenger_id
-        WHERE p.passportno = :passport_no
-        ORDER BY f.departure DESC
+            trips.book_ref,
+            trips.passenger_name,
+            bp.seat_no AS seat,
+            s.fare_conditions,
+            s.price,
+            f.route_no AS flightno,
+            f.scheduled_departure AS departure,
+            f.scheduled_arrival AS arrival,
+            dep.airport_name AS departure_airport,
+            r.departure_airport AS departure_iata,
+            arr.airport_name AS arrival_airport,
+            r.arrival_airport AS arrival_iata,
+            ap.model AS airplane
+        FROM trips
+        JOIN segments s ON s.ticket_no = trips.ticket_no
+        JOIN flights f ON f.flight_id = s.flight_id
+        JOIN routes r ON r.route_no = f.route_no
+                     AND r.validity @> f.scheduled_departure
+        JOIN airports dep ON dep.airport_code = r.departure_airport
+        JOIN airports arr ON arr.airport_code = r.arrival_airport
+        JOIN airplanes ap ON ap.airplane_code = r.airplane_code
+        LEFT JOIN boarding_passes bp ON bp.ticket_no = s.ticket_no
+                                    AND bp.flight_id = s.flight_id
+        ORDER BY f.scheduled_departure DESC
         LIMIT 10
     """.strip()
 
@@ -138,7 +146,7 @@ def fetch_manifest_db(flight_id, sql_query=None):
     return data, (time.time() - start) * 1000
 
 # --- DATA LOGIC: PASSENGER FLIGHTS (COMPLEX QUERY) ---
-def fetch_passenger_flights_db(passport_no, sql_query=None):
+def fetch_passenger_flights_db(passenger_id, sql_query=None):
     """Fetch all flights for a passenger (complex multi-table JOIN)"""
     start = time.time()
 
@@ -146,51 +154,27 @@ def fetch_passenger_flights_db(passport_no, sql_query=None):
     query = text(sql_query or get_passenger_flights_sql_query())
 
     with engine.connect() as conn:
-        result = conn.execute(query, {"passport_no": passport_no})
+        result = conn.execute(query, {"passenger_id": passenger_id})
         data = [dict(row._mapping) for row in result]
     
     return data, (time.time() - start) * 1000
 
-# --- DATA LOGIC: GET RANDOM PASSENGERS ---
+# --- DATA LOGIC: PASSENGERS TO PICK FROM ---
 @st.cache_data(ttl=3600)
-def get_random_passengers():
-    """Get 10 random passengers (simplified approach)"""
-    import random
-    
+def get_flight_passengers(flight_id):
+    """Ten passengers of the chosen flight, read through the flight_id index."""
     engine = get_db_connection()
-    
-    # Get min and max passenger IDs
-    with engine.connect() as conn:
-        result = conn.execute(text("SELECT MIN(passenger_id) as min_id, MAX(passenger_id) as max_id FROM passenger"))
-        row = result.fetchone()
-        min_id = row.min_id
-        max_id = row.max_id
-    
-    # Generate 10 random passenger IDs in the range
-    random_ids = random.sample(range(min_id, max_id + 1), min(10, max_id - min_id + 1))
-    
-    # Get passenger details for those IDs
     query = text("""
-        SELECT 
-            p.passenger_id,
-            p.passportno,
-            p.firstname,
-            p.lastname,
-            COUNT(b.booking_id) as booking_count
-        FROM passenger p
-        LEFT JOIN booking b ON p.passenger_id = b.passenger_id
-        WHERE p.passenger_id IN :passenger_ids
-          AND p.passportno IS NOT NULL
-        GROUP BY p.passenger_id, p.passportno, p.firstname, p.lastname
-        HAVING COUNT(b.booking_id) > 0
+        SELECT t.passenger_id, t.passenger_name
+        FROM segments s
+        JOIN tickets t ON t.ticket_no = s.ticket_no
+        WHERE s.flight_id = :flight_id
+        ORDER BY t.ticket_no
         LIMIT 10
-    """).bindparams(bindparam("passenger_ids", expanding=True))
-    
+    """)
     with engine.connect() as conn:
-        result = conn.execute(query, {"passenger_ids": list(random_ids)})
-        data = [dict(row._mapping) for row in result]
-    
-    return data
+        result = conn.execute(query, {"flight_id": int(flight_id)})
+        return [dict(row._mapping) for row in result]
 
 # --- CACHE ASIDE WRAPPERS ---
 def get_data_cache_aside(
@@ -249,7 +233,7 @@ col_logo, col_title = st.columns([1, 4])
 with col_logo:
     st.image("https://valkey.io/img/valkey-horizontal.svg", width=200)
 with col_title:
-    st.title("FlughafenDB: Database Queries vs. Valkey Cache")
+    st.title("Airline database: PostgreSQL queries vs. Valkey cache")
     st.caption("Demonstrating cache-aside pattern with complex SQL queries")
 
 # Initialize session state
@@ -273,25 +257,25 @@ with col_input:
     
     # Passenger selection
     st.subheader("Passenger Selection")
-    passengers = get_random_passengers()
+    passengers = get_flight_passengers(flight_id)
     
     if passengers:
-        # Create display options with name and passport
+        # Show the name and travel document; the document number is the passenger_id
         passenger_options = {
-            f"{p['firstname']} {p['lastname']} ({p['passportno']}) - {p['booking_count']} bookings": p['passportno']
+            f"{p['passenger_name']} ({p['passenger_id']})": p['passenger_id']
             for p in passengers
         }
         
         selected_display = st.selectbox(
             "Select Passenger",
             options=list(passenger_options.keys()),
-            help="Choose a passenger to view their flight history"
+            help="Passengers of the flight above; choose one to view their flights"
         )
         
-        selected_passport = passenger_options[selected_display]
+        selected_passenger = passenger_options[selected_display]
     else:
-        st.warning("No passengers found in database")
-        selected_passport = None
+        st.warning("No passengers found on this flight")
+        selected_passenger = None
     
     st.markdown("---")
     
@@ -325,8 +309,9 @@ with col_input:
                 st.success(f"✅ Flight {res['from']} → {res['to']}")
                 st.json({
                     "Flight ID": res['flight_id'],
-                    "Airline": res['airline'],
-                    "Route": f"{res['from']} → {res['to']}",
+                    "Flight": res['flightno'],
+                    "Route": f"{res['from']} ({res['from_city']}) → {res['to']} ({res['to_city']})",
+                    "Airplane": res['airplane'],
                     "Departure": str(res.get('departure', 'N/A')),
                     "Arrival": str(res.get('arrival', 'N/A')),
                     "Status": res['status']
@@ -366,29 +351,25 @@ with col_input:
                 
                 # Format passenger data for display
                 df = pd.DataFrame(res)
-                if 'firstname' in df.columns and 'lastname' in df.columns:
-                    df['name'] = df['firstname'] + ' ' + df['lastname']
-                    df = df.drop(['firstname', 'lastname'], axis=1)
-                
                 st.dataframe(df, width='stretch', hide_index=True)
             else:
-                st.warning("⚠️ No passengers found for this flight")
+                st.warning("⚠ No passengers found for this flight")
         except Exception as e:
             st.error(f"Error: {e}")
 
     if st.button("✈️ Get Passenger Flights (8-Table JOIN)", width='stretch'):
-        if not selected_passport:
+        if not selected_passenger:
             st.error("❌ No passenger selected")
         else:
             try:
                 sql_query = get_passenger_flights_sql_query()
                 res, lat, stat, request_details = get_data_cache_aside(
                     "passenger_flights",
-                    selected_passport,
+                    selected_passenger,
                     fetch_passenger_flights_db,
                     st.session_state.cache,
                     sql_query,
-                    {"passport_no": selected_passport},
+                    {"passenger_id": selected_passenger},
                 )
 
                 source = "Valkey Cache" if stat == "HIT" else "Database (7 JOINs, 8 table references)"
@@ -405,53 +386,40 @@ with col_input:
                 })
 
                 if res:
-                    passenger_name = f"{res[0]['firstname']} {res[0]['lastname']}"
+                    passenger_name = res[0]['passenger_name']
                     st.success(f"✅ Found {len(res)} flights for {passenger_name}")
                     
-                    # Format flight data for display
+                    # Cache hits come back as JSON strings; normalize the types
                     df = pd.DataFrame(res)
-                    
-                    # Ensure proper data types (important for cache hits where data is JSON)
-                    df['booking_id'] = df['booking_id'].astype(str)
-                    df['flightno'] = df['flightno'].astype(str)
-                    df['departure_iata'] = df['departure_iata'].astype(str)
-                    df['arrival_iata'] = df['arrival_iata'].astype(str)
-                    df['departure'] = df['departure'].astype(str)
-                    df['arrival'] = df['arrival'].astype(str)
-                    df['airlinename'] = df['airlinename'].astype(str)
-                    df['airline_iata'] = df['airline_iata'].astype(str)
-                    df['aircraft_type'] = df['aircraft_type'].astype(str)
-                    df['aircraft_capacity'] = pd.to_numeric(df['aircraft_capacity'], errors='coerce')
-                    df['seat'] = df['seat'].astype(str)
+                    for column in ['flightno', 'departure_iata', 'arrival_iata', 'departure',
+                                   'arrival', 'airplane', 'seat', 'fare_conditions', 'book_ref']:
+                        df[column] = df[column].astype(str)
                     df['price'] = pd.to_numeric(df['price'], errors='coerce')
                     
-                    # Create readable columns
                     display_df = pd.DataFrame({
-                        'Booking ID': df['booking_id'],
+                        'Booking': df['book_ref'],
                         'Flight': df['flightno'],
                         'Route': df['departure_iata'] + ' → ' + df['arrival_iata'],
                         'Departure': df['departure'],
                         'Arrival': df['arrival'],
-                        'Airline': df['airlinename'] + ' (' + df['airline_iata'] + ')',
-                        'Aircraft': df['aircraft_type'] + ' (' + df['aircraft_capacity'].astype(str) + ' seats)',
-                        'Seat': df['seat'],
-                        'Price': '$' + df['price'].round(2).astype(str)
+                        'Airplane': df['airplane'],
+                        'Class': df['fare_conditions'],
+                        'Seat': df['seat'].replace('None', '—'),
+                        'Price': df['price'].round(2).astype(str)
                     })
                     
                     st.dataframe(display_df, width='stretch', hide_index=True)
                     
-                    # Show detailed info in expander
                     with st.expander("📊 View Detailed Flight Information"):
                         st.json({
                             "Passenger": passenger_name,
-                            "Passport": selected_passport,
-                            "Total Flights": len(res),
-                            "Total Spent": f"${sum(df['price']):.2f}",
-                            "Airlines Used": df['airlinename'].nunique(),
-                            "Airports Visited": len(set(df['departure_iata'].tolist() + df['arrival_iata'].tolist()))
+                            "Passenger ID": selected_passenger,
+                            "Flights shown": len(res),
+                            "Total spent": f"{sum(df['price']):.2f}",
+                            "Airports visited": len(set(df['departure_iata'].tolist() + df['arrival_iata'].tolist()))
                         })
                 else:
-                    st.warning(f"⚠️ No flights found for passport {selected_passport}")
+                    st.warning(f"⚠ No flights found for passenger {selected_passenger}")
             except Exception as e:
                 st.error(f"Error: {e}")
 
@@ -607,9 +575,9 @@ with col_stats:
         4. **Subsequent Queries** - Data served from cache (faster)
         
         ### Query Complexity:
-        - **Flight Details**: 3 JOINs, 4 table references; returns one row
+        - **Flight Details**: 4 JOINs, 5 table references; returns one row by primary key
         - **Flight Manifest**: 2 JOINs, 3 table references; returns many passengers
-        - **Passenger Flights**: 7 JOINs, 8 table references; returns up to 10 rows
+        - **Passenger Flights**: 7 JOINs, 8 table references; scans 21 million tickets, returns up to 10 rows
         
         ### Try it:
         - Click "Get Flight Details" twice to see cache speedup

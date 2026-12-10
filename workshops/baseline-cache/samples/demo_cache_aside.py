@@ -1,10 +1,11 @@
 """
 Cache-Aside Pattern Demo
 
-Demonstrates the cache-aside pattern using queries from:
-- 01_simple_queries.sql (queries 12, 14)
-- 02_medium_queries.sql (queries 6b, 10)
-- 03_advanced_queries.sql (queries 3, 4, 10)
+Demonstrates the cache-aside pattern on the PostgreSQL airline database
+(Postgres Pro demo, airtravel_2y):
+- simple lookups by key (queries 1-2)
+- joins with aggregations (queries 3-4)
+- joins over millions of rows (queries 5-7)
 
 Shows performance improvements from caching simple to complex queries.
 """
@@ -91,32 +92,27 @@ def print_query_result(query_name: str, results: list, source: str, latency: flo
 
 
 def demo_simple_queries(cache: CacheAside):
-    """Demo simple queries (12, 14) from 01_simple_queries.sql"""
-    print_section("SIMPLE QUERIES - Single/Two Table Joins")
+    """Demo simple queries: lookups by primary key"""
+    print_section("SIMPLE QUERIES - Lookups by Key")
     
     # Query 12: Get passenger with details by passenger ID
     query_12 = """
-        SELECT 
-            p.passenger_id,
-            p.passportno,
-            p.firstname,
-            p.lastname,
-            pd.birthdate,
-            pd.sex,
-            pd.street,
-            pd.city,
-            pd.zip,
-            pd.country,
-            pd.emailaddress,
-            pd.telephoneno
-        FROM passenger p
-        LEFT JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-        WHERE p.passenger_id = 1000
+        SELECT
+            b.book_ref,
+            b.book_date,
+            b.total_amount,
+            t.ticket_no,
+            t.passenger_name,
+            t.outbound
+        FROM bookings b
+        JOIN tickets t ON t.book_ref = b.book_ref
+        WHERE b.book_ref = 'WBK39Y'
+        ORDER BY t.ticket_no
     """
     
     cache_key_12 = get_cache_key(query_12)
     
-    console.print("\n🔍 [bold]Query 12: Get passenger with details by ID[/bold]")
+    console.print("\n🔍 [bold]Query 1: A booking and its tickets by reference[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
@@ -130,25 +126,22 @@ def demo_simple_queries(cache: CacheAside):
     results, source, latency = cache.execute_query(query_12)
     print_query_result("   Execution 2", results, source, latency, show_query=False)
     
-    # Query 14: Get airport with geographic details by IATA code
+    # Query 2: An airport by its code code
     query_14 = """
-        SELECT 
-            a.airport_id,
-            a.iata,
-            a.icao,
-            a.name,
-            ag.city,
-            ag.country,
-            ag.latitude,
-            ag.longitude
-        FROM airport a
-        LEFT JOIN airport_geo ag ON a.airport_id = ag.airport_id
-        WHERE a.iata = 'JFK'
+        SELECT
+            airport_code,
+            airport_name,
+            city,
+            country,
+            coordinates,
+            timezone
+        FROM airports
+        WHERE airport_code = 'JFK'
     """
     
     cache_key_14 = get_cache_key(query_14)
     
-    console.print("\n\n🔍 [bold]Query 14: Get airport with geographic details by IATA[/bold]")
+    console.print("\n\n🔍 [bold]Query 2: An airport by its code[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
@@ -164,30 +157,29 @@ def demo_simple_queries(cache: CacheAside):
 
 
 def demo_medium_queries(cache: CacheAside):
-    """Demo medium queries (6b, 10) from 02_medium_queries.sql"""
+    """Demo medium queries: joins with aggregations"""
     print_section("MEDIUM QUERIES - Multi-Table Joins with Aggregations")
     
     # Query 6b: Find all distinct flights departing from JFK
     query_6b = """
-        SELECT DISTINCT
-            a_to.airport_id as destination_airport_id,
-            a_to.iata as destination_iata,
-            a_to.name as destination_airport,
-            a_to_geo.city as destination_city,
-            a_to_geo.country as destination_country,
-            COUNT(f.flight_id) as number_of_flights
-        FROM flight f
-        INNER JOIN airport a_from ON f.`from` = a_from.airport_id
-        INNER JOIN airport a_to ON f.`to` = a_to.airport_id
-        LEFT JOIN airport_geo a_to_geo ON a_to.airport_id = a_to_geo.airport_id
-        WHERE a_from.iata = 'JFK'
-        GROUP BY a_to.airport_id, a_to.iata, a_to.name, a_to_geo.city, a_to_geo.country
-        ORDER BY number_of_flights DESC
+        SELECT
+            r.arrival_airport,
+            a.airport_name,
+            a.city,
+            a.country,
+            COUNT(*) AS flights
+        FROM flights f
+        JOIN routes r ON r.route_no = f.route_no
+                     AND r.validity @> f.scheduled_departure
+        JOIN airports a ON a.airport_code = r.arrival_airport
+        WHERE r.departure_airport = 'JFK'
+        GROUP BY r.arrival_airport, a.airport_name, a.city, a.country
+        ORDER BY flights DESC, r.arrival_airport
     """
     
     cache_key_6b = get_cache_key(query_6b)
     
-    console.print("\n🔍 [bold]Query 6b: All distinct flights from JFK[/bold]")
+    console.print("\n🔍 [bold]Query 3: Destinations from JFK by number of flights[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
@@ -205,22 +197,20 @@ def demo_medium_queries(cache: CacheAside):
     
     # Query 10: Find passengers by city and country
     query_10 = """
-        SELECT 
-            p.passenger_id,
-            p.firstname,
-            p.lastname,
-            p.passportno,
-            pd.city,
-            pd.country
-        FROM passenger p
-        INNER JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-        WHERE pd.country = 'United States'
-        LIMIT 15
+        SELECT
+            s.fare_conditions,
+            COUNT(*) AS tickets,
+            ROUND(AVG(s.price), 2) AS avg_price
+        FROM segments s
+        JOIN flights f ON f.flight_id = s.flight_id
+        WHERE f.route_no = 'PG0231'
+        GROUP BY s.fare_conditions
+        ORDER BY avg_price DESC
     """
     
     cache_key_10 = get_cache_key(query_10)
     
-    console.print("\n\n🔍 [bold]Query 10: Find passengers by country[/bold]")
+    console.print("\n\n🔍 [bold]Query 4: Fare classes on route PG0231[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
@@ -236,44 +226,41 @@ def demo_medium_queries(cache: CacheAside):
 
 
 def demo_advanced_queries(cache: CacheAside):
-    """Demo advanced queries (3, 4, 10) from 03_advanced_queries.sql"""
+    """Demo advanced queries: joins over millions of rows"""
     print_section("ADVANCED QUERIES - Complex Multi-Table Joins")
     
     # Query 3: Upcoming flights for a passenger with full details
     query_3 = """
-        SELECT 
-            p.firstname,
-            p.lastname,
-            pd.emailaddress,
-            b.seat,
-            b.price,
-            f.flightno,
-            f.departure,
-            f.arrival,
-            a_from.name as departure_airport,
-            a_to.name as arrival_airport,
-            al.airlinename,
-            apt.identifier as airplane_type,
-            ap.capacity as airplane_capacity
-        FROM passenger p
-        INNER JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-        INNER JOIN booking b ON p.passenger_id = b.passenger_id
-        INNER JOIN flight f ON b.flight_id = f.flight_id
-        INNER JOIN airport a_from ON f.`from` = a_from.airport_id
-        INNER JOIN airport a_to ON f.`to` = a_to.airport_id
-        LEFT JOIN airport_geo ag_from ON a_from.airport_id = ag_from.airport_id
-        LEFT JOIN airport_geo ag_to ON a_to.airport_id = ag_to.airport_id
-        INNER JOIN airline al ON f.airline_id = al.airline_id
-        INNER JOIN airplane ap ON f.airplane_id = ap.airplane_id
-        INNER JOIN airplane_type apt ON ap.type_id = apt.type_id
-        WHERE p.passenger_id = 1000
-          AND f.departure > NOW()
-        ORDER BY f.departure ASC
+        WITH trips AS MATERIALIZED (
+            SELECT ticket_no, passenger_name
+            FROM tickets
+            WHERE passenger_id = 'US 5485488110705'
+        )
+        SELECT
+            trips.passenger_name,
+            s.fare_conditions,
+            s.price,
+            f.route_no,
+            f.scheduled_departure,
+            f.scheduled_arrival,
+            dep.airport_name AS departure_airport,
+            arr.airport_name AS arrival_airport,
+            ap.model AS airplane
+        FROM trips
+        JOIN segments s ON s.ticket_no = trips.ticket_no
+        JOIN flights f ON f.flight_id = s.flight_id
+        JOIN routes r ON r.route_no = f.route_no
+                     AND r.validity @> f.scheduled_departure
+        JOIN airports dep ON dep.airport_code = r.departure_airport
+        JOIN airports arr ON arr.airport_code = r.arrival_airport
+        JOIN airplanes ap ON ap.airplane_code = r.airplane_code
+        WHERE f.scheduled_departure > bookings.now()
+        ORDER BY f.scheduled_departure
     """
     
     cache_key_3 = get_cache_key(query_3)
     
-    console.print("\n🔍 [bold]Query 3: Upcoming flights for passenger with full details[/bold]")
+    console.print("\n🔍 [bold]Query 5: Upcoming flights of one passenger[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
@@ -289,23 +276,23 @@ def demo_advanced_queries(cache: CacheAside):
     
     # Query 4: Flight manifest - all passengers on a specific flight
     query_4 = """
-        SELECT 
-            b.seat,
-            p.firstname,
-            p.lastname,
-            p.passportno,
-            pd.country,
-            b.price
-        FROM booking b
-        INNER JOIN passenger p ON b.passenger_id = p.passenger_id
-        LEFT JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-        WHERE b.flight_id = 115
-        ORDER BY b.seat ASC
+        SELECT
+            bp.seat_no,
+            t.passenger_name,
+            t.passenger_id,
+            s.fare_conditions,
+            s.price
+        FROM segments s
+        JOIN tickets t ON t.ticket_no = s.ticket_no
+        LEFT JOIN boarding_passes bp ON bp.ticket_no = s.ticket_no
+                                    AND bp.flight_id = s.flight_id
+        WHERE s.flight_id = 115
+        ORDER BY bp.seat_no
     """
     
     cache_key_4 = get_cache_key(query_4)
     
-    console.print("\n\n🔍 [bold]Query 4: Flight manifest for flight 115[/bold]")
+    console.print("\n\n🔍 [bold]Query 6: Passenger manifest of flight 115[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
@@ -321,40 +308,30 @@ def demo_advanced_queries(cache: CacheAside):
     
     # Query 10: Recent bookings with passenger details and geographic information
     query_10 = """
-SELECT 
-    b.booking_id,
-    b.seat,
-    b.price,
-    p.firstname,
-    p.lastname,
-    pd.country as passenger_country,
-    pd.city as passenger_city,
-    f.flightno,
-    f.departure,
-    f.arrival,
-    a_from.name as departure_airport,
-    ag_from.city as departure_city,
-    ag_from.country as departure_country,
-    a_to.name as arrival_airport,
-    ag_to.city as arrival_city,
-    ag_to.country as arrival_country,
-    al.airlinename
-FROM booking b
-INNER JOIN flight f ON b.flight_id = f.flight_id
-INNER JOIN passenger p ON b.passenger_id = p.passenger_id
-LEFT JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-INNER JOIN airport a_from ON f.`from` = a_from.airport_id
-INNER JOIN airport a_to ON f.`to` = a_to.airport_id
-LEFT JOIN airport_geo ag_from ON a_from.airport_id = ag_from.airport_id
-LEFT JOIN airport_geo ag_to ON a_to.airport_id = ag_to.airport_id
-INNER JOIN airline al ON f.airline_id = al.airline_id
-WHERE f.departure >= CURDATE() AND f.departure < CURDATE() + INTERVAL 1 DAY
-LIMIT 10
+        SELECT
+            f.route_no,
+            f.scheduled_departure,
+            dep.city AS departure_city,
+            arr.city AS arrival_city,
+            t.passenger_name,
+            s.fare_conditions,
+            s.price
+        FROM flights f
+        JOIN routes r ON r.route_no = f.route_no
+                     AND r.validity @> f.scheduled_departure
+        JOIN airports dep ON dep.airport_code = r.departure_airport
+        JOIN airports arr ON arr.airport_code = r.arrival_airport
+        JOIN segments s ON s.flight_id = f.flight_id
+        JOIN tickets t ON t.ticket_no = s.ticket_no
+        WHERE f.scheduled_departure >= date_trunc('day', bookings.now())
+          AND f.scheduled_departure < date_trunc('day', bookings.now()) + INTERVAL '1 day'
+        ORDER BY f.scheduled_departure, t.ticket_no
+        LIMIT 10
     """
     
     cache_key_10 = get_cache_key(query_10)
     
-    console.print("\n\n🔍 [bold]Query 10: Recent bookings with full geographic details[/bold]")
+    console.print("\n\n🔍 [bold]Query 7: Passengers departing on the current day[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
@@ -374,16 +351,14 @@ def demo_cache_invalidation(cache: CacheAside):
     print_section("CACHE INVALIDATION DEMO")
     
     query = """
-        SELECT 
-            a.airport_id,
-            a.iata,
-            a.icao,
-            a.name,
-            ag.city,
-            ag.country
-        FROM airport a
-        LEFT JOIN airport_geo ag ON a.airport_id = ag.airport_id
-        WHERE a.iata = 'LAX'
+        SELECT
+            airport_code,
+            airport_name,
+            city,
+            country,
+            timezone
+        FROM airports
+        WHERE airport_code = 'LAX'
     """
     
     print("\n🔍 Testing cache invalidation")
@@ -418,63 +393,41 @@ def demo_performance_comparison(cache: CacheAside):
     
     # Use queries with similar complexity to the demo queries
     queries = {
-        "Simple (2 tables)": """
-            SELECT 
-                p.passenger_id,
-                p.passportno,
-                p.firstname,
-                p.lastname,
-                pd.birthdate,
-                pd.city,
-                pd.country,
-                pd.emailaddress
-            FROM passenger p
-            LEFT JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-            WHERE p.passenger_id = 2500
+        "Simple (1 table, by key)": """
+            SELECT airport_code, airport_name, city, country, timezone
+            FROM airports
+            WHERE airport_code = 'FRA'
         """,
-        "Medium (4 tables + GROUP BY)": """
-            SELECT DISTINCT
-                a_to.airport_id,
-                a_to.iata,
-                a_to.name,
-                a_to_geo.city,
-                a_to_geo.country,
-                COUNT(f.flight_id) as flight_count
-            FROM flight f
-            INNER JOIN airport a_from ON f.`from` = a_from.airport_id
-            INNER JOIN airport a_to ON f.`to` = a_to.airport_id
-            LEFT JOIN airport_geo a_to_geo ON a_to.airport_id = a_to_geo.airport_id
-            WHERE a_from.iata = 'LAX'
-            GROUP BY a_to.airport_id, a_to.iata, a_to.name, a_to_geo.city, a_to_geo.country
-            ORDER BY flight_count DESC
+        "Medium (3 tables + GROUP BY)": """
+            SELECT r.arrival_airport, a.airport_name, COUNT(*) AS flights
+            FROM flights f
+            JOIN routes r ON r.route_no = f.route_no
+                         AND r.validity @> f.scheduled_departure
+            JOIN airports a ON a.airport_code = r.arrival_airport
+            WHERE r.departure_airport = 'LAX'
+            GROUP BY r.arrival_airport, a.airport_name
+            ORDER BY flights DESC
         """,
-        "Advanced (7 tables + WHERE)": """
-            SELECT 
-                p.firstname,
-                p.lastname,
-                pd.emailaddress,
-                b.seat,
-                b.price,
-                f.flightno,
-                f.departure,
-                f.arrival,
-                a_from.name as departure_airport,
-                a_to.name as arrival_airport,
-                al.airlinename,
-                apt.identifier as airplane_type,
-                ap.capacity
-            FROM passenger p
-            INNER JOIN passengerdetails pd ON p.passenger_id = pd.passenger_id
-            INNER JOIN booking b ON p.passenger_id = b.passenger_id
-            INNER JOIN flight f ON b.flight_id = f.flight_id
-            INNER JOIN airport a_from ON f.`from` = a_from.airport_id
-            INNER JOIN airport a_to ON f.`to` = a_to.airport_id
-            INNER JOIN airline al ON f.airline_id = al.airline_id
-            INNER JOIN airplane ap ON f.airplane_id = ap.airplane_id
-            INNER JOIN airplane_type apt ON ap.type_id = apt.type_id
-            WHERE p.passenger_id = 2500
-              AND f.departure > '2025-01-01'
-            ORDER BY f.departure ASC
+        "Advanced (7 tables, 21M tickets)": """
+            WITH trips AS MATERIALIZED (
+                SELECT ticket_no, passenger_name
+                FROM tickets
+                WHERE passenger_id = 'FR 9343301304889'
+            )
+            SELECT trips.passenger_name, s.fare_conditions, s.price,
+                   f.route_no, f.scheduled_departure,
+                   dep.airport_name AS departure_airport,
+                   arr.airport_name AS arrival_airport,
+                   ap.model AS airplane
+            FROM trips
+            JOIN segments s ON s.ticket_no = trips.ticket_no
+            JOIN flights f ON f.flight_id = s.flight_id
+            JOIN routes r ON r.route_no = f.route_no
+                         AND r.validity @> f.scheduled_departure
+            JOIN airports dep ON dep.airport_code = r.departure_airport
+            JOIN airports arr ON arr.airport_code = r.arrival_airport
+            JOIN airplanes ap ON ap.airplane_code = r.airplane_code
+            ORDER BY f.scheduled_departure
         """
     }
     
@@ -699,7 +652,7 @@ def run(
         takeaways_table = Table(title="💡 Key Takeaways", box=box.ROUNDED, show_header=False)
         takeaways_table.add_column("", style="cyan")
         takeaways_table.add_row("• Cache hits are significantly faster than database queries")
-        takeaways_table.add_row("• Complex queries benefit most from caching (50-250x improvement)")
+        takeaways_table.add_row("• Queries that read millions of rows gain the most (1,000x or more)")
         takeaways_table.add_row("• Cache invalidation allows for data freshness control")
         takeaways_table.add_row("• TTL can be tuned based on data volatility")
         console.print(takeaways_table)

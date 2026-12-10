@@ -65,7 +65,8 @@ def print_flight_info(flight_data: Dict, title: str):
     table.add_row("Flight ID", str(flight_data.get('flight_id')))
     table.add_row("Flight No", str(flight_data.get('flightno')))
     table.add_row("Route", f"{flight_data.get('from_airport')} → {flight_data.get('to_airport')}")
-    table.add_row("Airline", str(flight_data.get('airlinename')))
+    table.add_row("Status", str(flight_data.get('status')))
+    table.add_row("Airplane", str(flight_data.get('airplane')))
     table.add_row("Departure", str(flight_data.get('departure')))
     table.add_row("Arrival", str(flight_data.get('arrival')))
     
@@ -207,7 +208,7 @@ def demo_write_through_update(cache: WriteThroughCache, flight_id: int, flight: 
         if not VERBOSE:
             console.print("[dim]  → Database updated[/dim]")
             console.print("[dim]  → Cache updated[/dim]")
-            console.print("[dim]  → Change logged in flight_log table[/dim]")
+            console.print("[dim]  → Change logged in flight_changes table[/dim]")
     else:
         console.print("\n[red]✗ Write-through update failed[/red]")
     
@@ -339,7 +340,7 @@ def demo_summary():
     takeaways_table.add_column("", style="cyan")
     takeaways_table.add_row("• [bold]Consistency:[/bold] Database and cache are always in sync")
     takeaways_table.add_row("• [bold]Write-Through:[/bold] Updates go to both database and cache simultaneously")
-    takeaways_table.add_row("• [bold]Audit Trail:[/bold] All changes are logged in flight_log table")
+    takeaways_table.add_row("• [bold]Audit Trail:[/bold] All changes are logged in flight_changes table")
     takeaways_table.add_row("• [bold]Cache-Aside Reads:[/bold] Reads still benefit from cache performance")
     takeaways_table.add_row("• [bold]Data Integrity:[/bold] No stale data in cache after updates")
     

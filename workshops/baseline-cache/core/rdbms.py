@@ -2,7 +2,8 @@
 RDBMS Connection Manager
 
 Centralized connection management for relational databases.
-Supports MySQL, MariaDB, and PostgreSQL via SQLAlchemy.
+PostgreSQL by default (the workshop's airline database); MySQL and MariaDB
+are still accepted through DB_ENGINE.
 """
 
 import os
@@ -39,21 +40,21 @@ class RDBMSConnection:
         Initialize database engine based on environment variables or parameters.
         
         Args:
-            db_type: Database type ('mysql', 'mariadb', 'postgresql'). 
-                    Defaults to DB_ENGINE env var or 'mysql'
+            db_type: Database type ('postgresql', 'mysql', 'mariadb').
+                    Defaults to DB_ENGINE env var or 'postgresql'
             host: Database host. Defaults to DB_HOST env var or '127.0.0.1'
-            port: Database port. Defaults to DB_PORT env var or '3306'
-            user: Database user. Defaults to DB_USER env var or 'root'
+            port: Database port. Defaults to DB_PORT env var or '5432'
+            user: Database user. Defaults to DB_USER env var or 'workshop'
             password: Database password. Defaults to DB_PASSWORD env var or ''
-            database: Database name. Defaults to DB_NAME env var or 'flughafendb_large'
+            database: Database name. Defaults to DB_NAME env var or 'airtravel_2y'
             **engine_kwargs: Additional arguments passed to create_engine()
         """
-        self.db_type = (db_type or os.getenv("DB_ENGINE", "mysql")).lower()
+        self.db_type = (db_type or os.getenv("DB_ENGINE", "postgresql")).lower()
         self.host = host or os.getenv("DB_HOST", "127.0.0.1")
-        self.port = port or os.getenv("DB_PORT", "3306")
-        self.user = user or os.getenv("DB_USER", "root")
+        self.port = port or os.getenv("DB_PORT", "5432")
+        self.user = user or os.getenv("DB_USER", "workshop")
         self.password = password or os.getenv("DB_PASSWORD", "")
-        self.database = database or os.getenv("DB_NAME", "flughafendb_large")
+        self.database = database or os.getenv("DB_NAME", "airtravel_2y")
         
         self.engine = self._create_engine(**engine_kwargs)
     

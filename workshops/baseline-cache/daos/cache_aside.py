@@ -1,8 +1,8 @@
 """
 Cache-Aside / Lazy Loading Pattern Implementation
 
-Supports multiple database engines (MySQL, MariaDB, PostgreSQL) and
-cache engines (Redis, Valkey, Memcached) via environment variables.
+Reads the PostgreSQL airline database (DB_* settings) and caches the
+results in Valkey (VALKEY_* settings).
 """
 
 import os
@@ -117,13 +117,9 @@ if __name__ == "__main__":
     
     # Example query
     query = """
-        SELECT 
-            airline_id,
-            iata,
-            airlinename,
-            base_airport
-        FROM airline
-        WHERE airline_id = 1
+        SELECT airport_code, airport_name, city, country, timezone
+        FROM airports
+        WHERE airport_code = 'JFK'
     """
     
     print("=" * 60)

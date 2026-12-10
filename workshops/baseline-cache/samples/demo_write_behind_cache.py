@@ -66,7 +66,8 @@ def print_flight_info(flight_data: Dict, title: str):
     table.add_row("Flight ID", str(flight_data.get('flight_id')))
     table.add_row("Flight No", str(flight_data.get('flightno')))
     table.add_row("Route", f"{flight_data.get('from_airport')} → {flight_data.get('to_airport')}")
-    table.add_row("Airline", str(flight_data.get('airlinename')))
+    table.add_row("Status", str(flight_data.get('status')))
+    table.add_row("Airplane", str(flight_data.get('airplane')))
     table.add_row("Departure", str(flight_data.get('departure')))
     table.add_row("Arrival", str(flight_data.get('arrival')))
     

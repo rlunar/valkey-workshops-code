@@ -22,11 +22,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional, Dict
 from sqlalchemy import text
 
-from core import get_db_engine, get_cache_client, quote_identifier
+from core import get_db_engine, get_cache_client
 
 
 class WriteThroughCache:
@@ -44,24 +44,25 @@ class WriteThroughCache:
         return f"{entity_type}:{entity_id}"
 
     def _flight_query(self) -> str:
-        """Build the shared flight query with portable reserved identifiers."""
-        from_column = quote_identifier(self.db_engine, "from")
-        to_column = quote_identifier(self.db_engine, "to")
-        return f"""
+        """One flight with its route, airports and airplane.
+
+        A route is valid for a period (routes.validity), so the join picks the
+        route version that was in force at the flight's scheduled departure.
+        """
+        return """
             SELECT
                 f.flight_id,
-                f.flightno,
-                f.departure,
-                f.arrival,
-                f.airline_id,
-                f.airplane_id,
-                dep.iata as from_airport,
-                arr.iata as to_airport,
-                al.airlinename
-            FROM flight f
-            JOIN airport dep ON f.{from_column} = dep.airport_id
-            JOIN airport arr ON f.{to_column} = arr.airport_id
-            JOIN airline al ON f.airline_id = al.airline_id
+                f.route_no AS flightno,
+                f.status,
+                f.scheduled_departure AS departure,
+                f.scheduled_arrival AS arrival,
+                r.departure_airport AS from_airport,
+                r.arrival_airport AS to_airport,
+                a.model AS airplane
+            FROM flights f
+            JOIN routes r ON r.route_no = f.route_no
+                         AND r.validity @> f.scheduled_departure
+            JOIN airplanes a ON a.airplane_code = r.airplane_code
             WHERE f.flight_id = :flight_id
         """
     
@@ -137,7 +138,7 @@ class WriteThroughCache:
         This ensures data consistency by:
         1. Writing to the database first (source of truth)
         2. Updating the cache immediately
-        3. Logging the change in flight_log
+        3. Logging the change in flight_changes
         
         Args:
             flight_id: Flight ID to update
@@ -159,16 +160,14 @@ class WriteThroughCache:
         
         try:
             with self.db_engine.begin() as conn:
-                # Get current flight data for logging
-                from_column = quote_identifier(self.db_engine, "from")
-                to_column = quote_identifier(self.db_engine, "to")
-                user_column = quote_identifier(self.db_engine, "user")
-                select_query_str = f"""
-                    SELECT flight_id, flightno,
-                           {from_column} AS from_id, {to_column} AS to_id,
-                           departure, arrival, airline_id, airplane_id
-                    FROM flight
+                # Lock the row and read the current times for the audit trail
+                select_query_str = """
+                    SELECT flight_id,
+                           scheduled_departure AS departure,
+                           scheduled_arrival AS arrival
+                    FROM flights
                     WHERE flight_id = :flight_id
+                    FOR UPDATE
                 """
                 queries_executed.append(select_query_str.strip())
                 
@@ -183,9 +182,9 @@ class WriteThroughCache:
                 
                 # Update flight in database
                 update_query_str = """
-                    UPDATE flight
-                    SET departure = :new_departure,
-                        arrival = :new_arrival
+                    UPDATE flights
+                    SET scheduled_departure = :new_departure,
+                        scheduled_arrival = :new_arrival
                     WHERE flight_id = :flight_id
                 """
                 queries_executed.append(update_query_str.strip())
@@ -197,27 +196,17 @@ class WriteThroughCache:
                     "new_arrival": new_arrival
                 })
                 
-                # Log the change
-                log_query_str = f"""
-                    INSERT INTO flight_log (
-                        log_date, {user_column}, flight_id,
-                        flightno_old, flightno_new,
-                        from_old, from_new,
-                        to_old, to_new,
+                # Log the change in the same transaction
+                log_query_str = """
+                    INSERT INTO flight_changes (
+                        changed_by, flight_id,
                         departure_old, departure_new,
                         arrival_old, arrival_new,
-                        airplane_id_old, airplane_id_new,
-                        airline_id_old, airline_id_new,
                         comment
                     ) VALUES (
-                        :log_date, :user, :flight_id,
-                        :flightno, :flightno,
-                        :from_id, :from_id,
-                        :to_id, :to_id,
+                        :user, :flight_id,
                         :departure_old, :departure_new,
                         :arrival_old, :arrival_new,
-                        :airplane_id, :airplane_id,
-                        :airline_id, :airline_id,
                         :comment
                     )
                 """
@@ -225,18 +214,12 @@ class WriteThroughCache:
                 
                 log_query = text(log_query_str)
                 conn.execute(log_query, {
-                    "log_date": datetime.now(timezone.utc),
                     "user": user,
                     "flight_id": flight_id,
-                    "flightno": old_dict["flightno"],
-                    "from_id": old_dict["from_id"],
-                    "to_id": old_dict["to_id"],
                     "departure_old": old_dict["departure"],
                     "departure_new": new_departure,
                     "arrival_old": old_dict["arrival"],
                     "arrival_new": new_arrival,
-                    "airplane_id": old_dict["airplane_id"],
-                    "airline_id": old_dict["airline_id"],
                     "comment": comment or "Flight time updated"
                 })
 
