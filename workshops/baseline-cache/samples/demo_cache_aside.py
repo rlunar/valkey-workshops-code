@@ -234,7 +234,7 @@ def demo_advanced_queries(cache: CacheAside):
         WITH trips AS MATERIALIZED (
             SELECT ticket_no, passenger_name
             FROM tickets
-            WHERE passenger_id = 'US 5485488110705'
+            WHERE passenger_id = 'CN 3954659102685'
         )
         SELECT
             trips.passenger_name,
@@ -260,7 +260,7 @@ def demo_advanced_queries(cache: CacheAside):
     
     cache_key_3 = get_cache_key(query_3)
     
-    console.print("\n🔍 [bold]Query 5: Upcoming flights of one passenger[/bold]")
+    console.print("\n🔍 [bold]Query 5: Upcoming flights of a passenger who has none[/bold]")
     
     # Show query once in verbose mode
     if VERBOSE:
